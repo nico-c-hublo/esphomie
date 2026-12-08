@@ -1,0 +1,264 @@
+# Pilotage économe de la chaudière (voir docs/chauffage.md, « 4. Pilotage économe »).
+#
+# Versatile Thermostat ne commande plus directement la chaudière : sa « chaudière
+# centrale » commande `input_boolean.vtherm_demande_chaudiere`, avec des seuils
+# pondérés pour qu'une petite pièce seule ne suffise pas à l'allumer.
+# Ce package décide ensuite du vrai `switch.chaudiere_demande_de_chauffe` (ESP32) :
+#   - marche si VTherm le demande, OU si une pièce est trop froide depuis trop
+#     longtemps (filet de sécurité), OU si le forçage manuel est actif ;
+#   - durée minimale d'arrêt pour éviter les cycles courts ;
+#   - keep-alive toutes les 5 min pour le watchdog de l'ESP ;
+#   - alerte si une pièce reste sous sa consigne alors que la chaudière est éteinte.
+#
+# Les pièces sont trouvées automatiquement : toutes les VTherm en mode `heat`
+# dont la case « Utilisée par la chaudière centrale » est cochée.
+#
+# Installation : dans configuration.yaml
+#   homeassistant:
+#     packages: !include_dir_named packages
+# puis copier ce fichier dans <config>/packages/.
+
+input_boolean:
+  vtherm_demande_chaudiere:
+    name: "VTherm : demande chaudière"
+    icon: mdi:radiator
+  chauffage_forcage_manuel:
+    name: "Chauffage : forçage manuel"
+    icon: mdi:fire-alert
+
+input_number:
+  chauffage_ecart_forcage:
+    name: "Chauffage : écart pour forcer la chaudière"
+    min: 0.5
+    max: 3
+    step: 0.1
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:thermometer-alert
+  chauffage_delai_forcage:
+    name: "Chauffage : délai avant forçage"
+    min: 10
+    max: 240
+    step: 5
+    unit_of_measurement: min
+    mode: box
+    icon: mdi:timer-alert-outline
+  chauffage_ecart_alerte:
+    name: "Chauffage : écart pour alerter"
+    min: 0.2
+    max: 3
+    step: 0.1
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:thermometer-low
+  chauffage_delai_alerte:
+    name: "Chauffage : délai avant alerte"
+    min: 5
+    max: 240
+    step: 5
+    unit_of_measurement: min
+    mode: box
+    icon: mdi:timer-outline
+  chauffage_arret_minimum:
+    name: "Chauffage : durée minimale d'arrêt chaudière"
+    min: 0
+    max: 30
+    step: 1
+    unit_of_measurement: min
+    mode: box
+    icon: mdi:timer-pause-outline
+
+template:
+  - sensor:
+      # Plus grand écart « consigne − température » parmi les pièces reliées
+      # à la chaudière. 0 si toutes les pièces sont à leur consigne.
+      - name: "Chauffage déficit max"
+        unique_id: chauffage_deficit_max
+        unit_of_measurement: "°C"
+        state_class: measurement
+        icon: mdi:thermometer-minus
+        state: >
+          {% set ns = namespace(max=0.0) %}
+          {% for s in states.climate
+               if (s.attributes.configuration | default({})).is_used_by_central_boiler | default(false)
+               and s.state == 'heat'
+               and s.attributes.current_temperature is number
+               and s.attributes.temperature is number %}
+            {% set ns.max = [ns.max, s.attributes.temperature - s.attributes.current_temperature] | max %}
+          {% endfor %}
+          {{ ns.max | round(1) }}
+        attributes:
+          # Pièces sous leur consigne, la plus froide en premier
+          pieces: >
+            {% set ns = namespace(l=[]) %}
+            {% for s in states.climate
+                 if (s.attributes.configuration | default({})).is_used_by_central_boiler | default(false)
+                 and s.state == 'heat'
+                 and s.attributes.current_temperature is number
+                 and s.attributes.temperature is number
+                 and s.attributes.temperature > s.attributes.current_temperature %}
+              {% set ns.l = ns.l + [{
+                   'nom': s.name,
+                   'temperature': s.attributes.current_temperature,
+                   'consigne': s.attributes.temperature,
+                   'ecart': (s.attributes.temperature - s.attributes.current_temperature) | round(1)}] %}
+            {% endfor %}
+            {{ ns.l | sort(attribute='ecart', reverse=true) }}
+
+  - binary_sensor:
+      # Filet de sécurité : une pièce est à `ecart_forcage` sous sa consigne
+      # depuis `delai_forcage` minutes. Une fois actif, il le reste jusqu'à ce
+      # que toutes les pièces aient atteint leur consigne (hystérésis).
+      - name: "Chauffage forçage pièce froide"
+        unique_id: chauffage_forcage_piece_froide
+        icon: mdi:snowflake-thermometer
+        state: >
+          {% set d = states('sensor.chauffage_deficit_max') | float(0) %}
+          {{ d >= states('input_number.chauffage_ecart_forcage') | float(1)
+             or (this.state == 'on' and d > 0) }}
+        delay_on: "{{ timedelta(minutes=states('input_number.chauffage_delai_forcage') | int(45)) }}"
+
+      # Une pièce est sous sa consigne alors que la chaudière est éteinte.
+      - name: "Chauffage alerte pièce froide"
+        unique_id: chauffage_alerte_piece_froide
+        icon: mdi:alert
+        state: >
+          {{ states('sensor.chauffage_deficit_max') | float(0)
+               >= states('input_number.chauffage_ecart_alerte') | float(0.5)
+             and is_state('switch.chaudiere_demande_de_chauffe', 'off') }}
+        delay_on: "{{ timedelta(minutes=states('input_number.chauffage_delai_alerte') | int(30)) }}"
+
+      # Décision finale : la chaudière doit-elle chauffer ?
+      - name: "Chauffage besoin chaudière"
+        unique_id: chauffage_besoin_chaudiere
+        icon: mdi:fire
+        state: >
+          {{ is_state('input_boolean.vtherm_demande_chaudiere', 'on')
+             or is_state('binary_sensor.chauffage_forcage_piece_froide', 'on')
+             or is_state('input_boolean.chauffage_forcage_manuel', 'on') }}
+        attributes:
+          raison: >
+            {% set r = [] %}
+            {% if is_state('input_boolean.vtherm_demande_chaudiere', 'on') %}{% set r = r + ['vtherm'] %}{% endif %}
+            {% if is_state('binary_sensor.chauffage_forcage_piece_froide', 'on') %}{% set r = r + ['piece_froide'] %}{% endif %}
+            {% if is_state('input_boolean.chauffage_forcage_manuel', 'on') %}{% set r = r + ['manuel'] %}{% endif %}
+            {{ r | join(', ') if r else 'aucune' }}
+
+sensor:
+  # Indicateur d'économie : temps de chauffe de la chaudière par jour.
+  - platform: history_stats
+    name: "Chaudière temps de chauffe aujourd'hui"
+    unique_id: chaudiere_temps_chauffe_jour
+    entity_id: switch.chaudiere_demande_de_chauffe
+    state: "on"
+    type: time
+    start: "{{ today_at() }}"
+    end: "{{ now() }}"
+
+automation:
+  - id: chauffage_pilotage_chaudiere
+    alias: "Chauffage : pilotage chaudière"
+    description: >-
+      Applique binary_sensor.chauffage_besoin_chaudiere au relais de l'ESP,
+      avec durée minimale d'arrêt et keep-alive toutes les 5 min (watchdog ESP).
+    mode: queued
+    max: 3
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.chauffage_besoin_chaudiere
+        id: besoin
+      - trigger: time_pattern
+        minutes: "/1"
+        id: tick
+      - trigger: homeassistant
+        event: start
+        id: demarrage
+    variables:
+      besoin: "{{ is_state('binary_sensor.chauffage_besoin_chaudiere', 'on') }}"
+      chaudiere: "{{ states('switch.chaudiere_demande_de_chauffe') }}"
+      arret_depuis_min: >
+        {% if chaudiere == 'off' %}
+          {{ ((now() - states.switch.chaudiere_demande_de_chauffe.last_changed).total_seconds() / 60) | round(1) }}
+        {% else %}0{% endif %}
+      keepalive: "{{ trigger.id != 'tick' or now().minute % 5 == 0 }}"
+    actions:
+      - choose:
+          # Allumage, si la chaudière est arrêtée depuis assez longtemps
+          - conditions: >
+              {{ besoin and chaudiere == 'off'
+                 and arret_depuis_min | float(0) >= states('input_number.chauffage_arret_minimum') | float(0) }}
+            sequence:
+              - action: switch.turn_on
+                target:
+                  entity_id: switch.chaudiere_demande_de_chauffe
+                continue_on_error: true
+          # Keep-alive : chaque turn_on repousse le watchdog de l'ESP
+          - conditions: "{{ besoin and chaudiere == 'on' and keepalive }}"
+            sequence:
+              - action: switch.turn_on
+                target:
+                  entity_id: switch.chaudiere_demande_de_chauffe
+                continue_on_error: true
+          # Extinction
+          - conditions: "{{ not besoin and chaudiere == 'on' }}"
+            sequence:
+              - action: switch.turn_off
+                target:
+                  entity_id: switch.chaudiere_demande_de_chauffe
+                continue_on_error: true
+
+  - id: chauffage_alerte_piece_froide
+    alias: "Chauffage : alerte pièce froide"
+    description: Notifie quand une pièce reste sous sa consigne chaudière éteinte.
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.chauffage_alerte_piece_froide
+        to: "on"
+        id: debut
+      - trigger: state
+        entity_id: binary_sensor.chauffage_alerte_piece_froide
+        to: "off"
+        id: fin
+    actions:
+      - choose:
+          - conditions:
+              - condition: trigger
+                id: debut
+            sequence:
+              - action: persistent_notification.create
+                data:
+                  notification_id: chauffage_piece_froide
+                  title: "Chauffage : pièce froide"
+                  message: >
+                    Chaudière éteinte depuis plus de
+                    {{ states('input_number.chauffage_delai_alerte') | int }} min alors que :
+                    {% for p in state_attr('sensor.chauffage_deficit_max', 'pieces') or [] %}
+                    - {{ p.nom }} : {{ p.temperature }} °C pour {{ p.consigne }} °C
+                    {% endfor %}
+                    La chaudière sera forcée si une pièce atteint
+                    {{ states('input_number.chauffage_ecart_forcage') }} °C d'écart pendant
+                    {{ states('input_number.chauffage_delai_forcage') | int }} min.
+                    Pour chauffer tout de suite : activer « Chauffage : forçage manuel ».
+          - conditions:
+              - condition: trigger
+                id: fin
+            sequence:
+              - action: persistent_notification.dismiss
+                data:
+                  notification_id: chauffage_piece_froide
+
+  - id: chauffage_forcage_manuel_auto_off
+    alias: "Chauffage : fin du forçage manuel"
+    description: Le forçage manuel s'arrête seul au bout d'une heure.
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.chauffage_forcage_manuel
+        to: "on"
+        for:
+          hours: 1
+    actions:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.chauffage_forcage_manuel

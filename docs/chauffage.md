@@ -1,0 +1,180 @@
+# Gestion du chauffage dans Home Assistant
+
+Étude et mise en place (décembre 2026). Contexte :
+
+- chaudière **De Dietrich MS 24 BIC** commandée par **contact sec** (pas d'OpenTherm). Le contact du thermostat d'ambiance est **en 230 V** (bornes 1-2 du bornier d'alimentation, d'après la notice) : voir [chauffage-cablage.md](chauffage-cablage.md) ;
+- **têtes thermostatiques Zigbee** sur les radiateurs, plus des thermomètres Zigbee par pièce ;
+- Home Assistant **2026.12**, zigbee2mqtt et EMQX disponibles ;
+- un ESP32 avec relais (`climate.yaml`) remplace le thermostat d'ambiance en panne.
+
+## Architecture retenue
+
+```
+ thermomètre Zigbee ─┐
+                     ├─► VTherm « Salon » (over_climate) ──► tête Zigbee salon
+ tête Zigbee salon ──┘          │
+                                │  hvac_action = heating ?
+ … une VTherm par pièce …       ▼
+                     VTherm « chaudière centrale » (seuil pondéré par pièce)
+                                │  input_boolean.vtherm_demande_chaudiere
+                                ▼
+                     Package HA « pilotage économe »   ◄── filet « pièce froide »,
+                                │                           forçage manuel, alertes
+                                │  switch.turn_on / turn_off + keep-alive 5 min
+                                ▼
+                     ESP32 « Demande de chauffe » ──► relais ──► bornier TA chaudière
+                         (watchdog : coupe après 15 min sans confirmation)
+```
+
+- **Régulation par pièce** : chaque tête Zigbee est pilotée par une VTherm qui utilise le thermomètre de la pièce, et non le capteur de la tête, faussé par la chaleur du radiateur.
+- **Chaudière** : l'objectif est de la faire tourner le moins possible. La « chaudière centrale » de VTherm ne l'allume que si assez de pièces, pondérées par leur importance, demandent de la chaleur. Un package HA ajoute un filet de sécurité pour une pièce seule trop froide, des alertes et une durée minimale d'arrêt. Voir « 4. Pilotage économe ».
+- **Sécurité** : l'ESP coupe la chaudière si Home Assistant ne confirme plus la demande. Cela couvre HA planté, le Wi-Fi perdu et un MQTT ou une automatisation bloqués.
+
+## Options étudiées
+
+| Solution | Adapté ici ? | Commentaire |
+|---|---|---|
+| **Versatile Thermostat** (HACS) | ✅ **Retenu** | v12.0.0 (7 déc. 2026), très actif, auteur et documentation en français. Il fait la régulation par pièce sur les têtes (type `over_climate`, auto-régulation par consigne) et gère nativement la chaudière centrale : seuils en nombre de têtes ou en puissance pondérée, délai, keep-alive. Il gère aussi les presets, les fenêtres, la présence, le délestage et l'auto-TPI. Il demande HA ≥ 2026.10.4. |
+| Better Thermostat 2.0 (HACS) | ⚠️ Possible | Très bonne calibration des têtes, mais il ne commande pas la chaudière : il faut écrire une automatisation sur `hvac_action`. Il demande HA ≥ 2026.11. Intéressant si la régulation des têtes par VTherm déçoit. |
+| Generic Thermostat (natif HA) | ❌ | Un thermostat à hystérésis pour un seul interrupteur. Il convient à une seule zone sans vannes, pas à des têtes pièce par pièce. |
+| Thermostat ESPHome local | ❌ seul / ✅ en secours | Il faudrait une sonde sur l'ESP et il ne gère qu'une zone. Il reste utile pour un mode hors-gel autonome (voir « Évolutions »). |
+| SAT – Smart Autotune Thermostat | ❌ | Pensé pour l'OpenTherm. Le mode relais/PWM est signalé peu fiable par la communauté. |
+| OpenTherm (composant ESPHome natif) | ❌ | La chaudière n'a qu'un contact sec. |
+| Nouveaux projets 2026 : Central Heating (ErikVabu), Smart Heating Control, Multi-TRV Heating Controller | 👀 À surveiller | Têtes vers chaudière, plannings, présence. Ils sont récents et ont peu de recul. Central Heating est encore en développement actif. |
+| Planificateurs : Smart Heating Schedule (HACS par défaut), Temperature Scheduler, Hestia, Scheduler card | ✅ En complément | VTherm n'a pas de planning hebdomadaire intégré. Un planificateur change les presets de chaque VTherm (`eco` / `comfort` / `boost`). |
+
+## Mise en place
+
+### 1. ESP32 (`climate.yaml`)
+
+1. Ajouter dans `secrets.yaml` (non versionné) :
+   ```yaml
+   climate_encrypt_key: "<clé générée : openssl rand -base64 32>"
+   climate_fallback_password: "<mot de passe du point d'accès de secours>"
+   ```
+   L'ancienne version réutilisait la clé `alarm_panel_encrypt_key`. Chaque appareil doit avoir sa propre clé.
+2. Câblage : voir **[chauffage-cablage.md](chauffage-cablage.md)**, avec le schéma, les essais sur table et le dépannage. Le module relais 2 canaux est utilisé avec le cavalier JD-VCC retiré. Côté chaudière, utiliser le contact **NO** (normalement ouvert) du relais sur le bornier « thermostat d'ambiance ». Si l'ESP est hors tension, la chaudière ne reçoit alors pas de demande. Vérifier que le relais supporte la tension du bornier : souvent basse tension, mais parfois 230 V.
+3. Flasher : `esphome run climate.yaml`. Ce fichier est validé et compile avec ESPHome 2026.11.2.
+4. Dans HA, l'appareil « Chaudière » expose `switch.chaudiere_demande_de_chauffe` : c'est l'identifiant attendu, à vérifier après l'adoption de l'appareil.
+
+Comportement :
+- Le relais est toujours ouvert au démarrage (`restore_mode: ALWAYS_OFF`).
+- Chaque `switch.turn_on` reçu repousse le délai du watchdog, même si le relais est déjà fermé.
+- Sans nouveau `turn_on` pendant **15 min** (`watchdog_timeout_min`), le relais s'ouvre.
+
+LEDs d'état (GPIO25 rouge, GPIO26 orange, GPIO27 verte, chacune avec une résistance de 220–330 Ω vers GND) :
+
+| LED | Fixe | Clignote |
+|---|---|---|
+| 🔴 Rouge | Watchdog déclenché : HA n'a plus confirmé la demande. S'éteint à la prochaine commande de HA. | Vite : Wi-Fi perdu |
+| 🟠 Orange | Relais fermé : demande de chauffe en cours | – |
+| 🟢 Verte | Connecté à Home Assistant | Lentement : Wi-Fi OK, HA non connecté |
+
+Au démarrage, les trois LEDs s'allument pendant 3 s pour vérifier qu'elles fonctionnent.
+
+### 2. Zigbee
+
+- Appairer les têtes et les thermomètres dans zigbee2mqtt.
+- Les têtes sont des **Eurotronic Spirit**. HA les voit comme des entités `climate`, et VTherm les pilote en ajustant leur consigne. Leur vanne ne se règle directement qu'en mode manuel (`trv_mode`, échelle 0–255), ce qui court-circuite leur régulation : on ne s'en sert pas.
+- Les têtes mesurent la température près du radiateur, donc trop haut : relevé du 7 déc., 19,5 °C sur la tête d'Aliénor pour 18,1 °C dans la pièce. C'est ce que corrige l'auto-régulation de VTherm avec le thermomètre de la pièce.
+- Les thermomètres SNZB-02/02P ne publient que quand la température change, avec un rapport de base environ toutes les heures. VTherm garde la dernière valeur connue.
+
+### 3. Versatile Thermostat
+
+Installer via HACS **Versatile Thermostat** et la carte **versatile-thermostat-ui-card**.
+
+**Configuration centrale** (à créer en premier) :
+- presets de température (ex. : hors-gel 7 °C, éco 17 °C, confort 19,5 °C, boost 21 °C) ;
+- fenêtres, présence et capteur de température extérieure (une météo suffit), si on veut les utiliser ;
+- **Ajouter la chaudière centrale**. VTherm ne commande pas l'ESP directement mais un helper du package (voir § 4) :
+  - commande d'activation : `input_boolean.vtherm_demande_chaudiere/input_boolean.turn_on`
+  - commande de désactivation : `input_boolean.vtherm_demande_chaudiere/input_boolean.turn_off`
+  - délai d'activation : 30 à 60 s, le temps que les vannes s'ouvrent ;
+  - keep-alive : **0**. Le package envoie lui-même le keep-alive à l'ESP.
+- Après création, régler les seuils dans les entités de la configuration centrale :
+  - `number.boiler_activation_threshold` (nombre de têtes actives) : **0**, désactivé ;
+  - `number.boiler_power_activation_threshold` : **3**.
+
+  VTherm allume la chaudière dès qu'un des deux seuils est atteint, et un seuil à 0 est désactivé. Le seuil en nombre de têtes ne convient pas ici, car une Spirit compte comme active dès que sa demande dépasse 0 %.
+
+**Une VTherm par pièce**, type « Thermostat sur un autre thermostat » (`over_climate`) :
+- équipement(s) : la ou les têtes Spirit de la pièce ;
+- capteur de température : le thermomètre Zigbee de la pièce (salon/entrée/cuisine n'en a pas encore : utiliser la tête de la cuisine en attendant) ;
+- auto-régulation : **par consigne** ;
+- cocher « Utilisée par la chaudière centrale », sauf pour Lucas, dont l'Acova Taffetas est électrique ;
+- **puissance** : c'est le poids de la pièce dans la décision d'allumer la chaudière. Pour une VTherm `over_climate`, elle compte en entier dès qu'une de ses têtes chauffe :
+
+  | VTherm | Puissance |
+  |---|---|
+  | Salon / Entrée / Cuisine | 3 |
+  | Parents | 2 |
+  | Étage 1 | 2 |
+  | Aliénor, Louison | 1 chacune |
+
+  Avec un seuil de 3, le salon allume seul la chaudière, les parents avec un enfant aussi, mais une chambre d'enfant seule non ;
+- utiliser la configuration centrale pour les presets.
+
+> **v12.0** : la fonction « Follow underlying temp change » a été retirée du cœur. Une consigne réglée à la main sur une tête n'est plus reprise par VTherm, qui réapplique la sienne. Pour retrouver ce comportement, installer le plugin [VTherm Follow device changes](https://www.versatile-thermostat.org/fr/plugins/#jmcollin78/vtherm_follow_device_changes).
+
+Entités utiles pour le suivi : `binary_sensor.central_configuration_central_boiler`, `sensor.nb_device_active_for_boiler` et `sensor.total_power_active_for_boiler`.
+
+### 4. Pilotage économe (package HA)
+
+Fichier : [`homeassistant/packages/chauffage.yaml`](../homeassistant/packages/chauffage.yaml).
+
+1. Dans `configuration.yaml` de HA :
+   ```yaml
+   homeassistant:
+     packages: !include_dir_named packages
+   ```
+2. Copier le fichier dans `<config>/packages/`, vérifier la configuration, puis redémarrer HA.
+3. **Régler les helpers la première fois.** Sans valeur enregistrée, HA les initialise à leur minimum :
+
+   | Helper | Valeur conseillée |
+   |---|---|
+   | `input_number.chauffage_ecart_forcage` | 1,0 °C |
+   | `input_number.chauffage_delai_forcage` | 45 min |
+   | `input_number.chauffage_ecart_alerte` | 0,5 °C |
+   | `input_number.chauffage_delai_alerte` | 30 min |
+   | `input_number.chauffage_arret_minimum` | 10 min |
+
+Fonctionnement :
+- `sensor.chauffage_deficit_max` : le plus grand écart « consigne − température » parmi les VTherm reliées à la chaudière et en mode chauffage. L'attribut `pieces` liste les pièces sous leur consigne. Les VTherm sont trouvées automatiquement, sans liste à maintenir.
+- `binary_sensor.chauffage_forcage_piece_froide` (**filet de sécurité**) : une pièce est à au moins 1 °C sous sa consigne depuis 45 min. Il reste actif jusqu'à ce que toutes les pièces aient atteint leur consigne. Sans lui, une pièce seule pourrait ne jamais être chauffée.
+- `binary_sensor.chauffage_alerte_piece_froide` : une pièce est à au moins 0,5 °C sous sa consigne depuis 30 min, chaudière éteinte. Une notification HA s'affiche et disparaît d'elle-même.
+- `input_boolean.chauffage_forcage_manuel` : force la chaudière, puis s'arrête seul au bout d'une heure.
+- `binary_sensor.chauffage_besoin_chaudiere` : la décision finale (VTherm **ou** pièce froide **ou** forçage manuel). Son attribut `raison` en donne l'origine.
+- L'automatisation « Chauffage : pilotage chaudière » applique cette décision à `switch.chaudiere_demande_de_chauffe`. Elle respecte une durée minimale d'arrêt et envoie un keep-alive toutes les 5 min pour le watchdog de l'ESP.
+- `sensor.chaudiere_temps_de_chauffe_aujourd_hui` : le temps de chauffe par jour, l'indicateur pour mesurer les économies.
+
+### 5. Planning
+
+Installer un planificateur, par exemple **Smart Heating Schedule** (dépôt HACS par défaut) ou la Scheduler card. Il bascule chaque VTherm entre les presets `eco` et `comfort` selon l'heure. La présence VTherm peut ajouter un mode absence.
+
+## Points de vigilance
+
+- **Toutes les vannes fermées alors que la chaudière tourne** : risque de surpression ou de surchauffe du circuit. La MS 24 BIC a un **by-pass automatique** avec clapet anti-retour (notice, schéma hydraulique), qui couvre ce cas. Garder quand même au moins un radiateur bien ouvert, par exemple dans la salle de bain.
+- **Panne de HA pendant l'hiver** : le watchdog coupe la chaudière, et la maison refroidit jusqu'au retour de HA. L'antigel intégré à la chaudière continue de fonctionner, mais il ne protège que la chaudière et le circuit, pas la maison : sous 5 °C de température de départ, le brûleur chauffe jusqu'à 30 °C (notice MS 24 BIC, § 22). Voir l'évolution « secours local » ci-dessous.
+- **Courts cycles** : ils sont limités par le délai d'activation de VTherm, la durée minimale d'arrêt du package et le délai de la chaudière avant rallumage (paramètre `F11`, 3 min par défaut, réglable jusqu'à 10 min).
+- **Pièce seule mal chauffée** : c'est le prix des seuils pondérés. Le filet « pièce froide » et l'alerte le compensent. Si une pièce déclenche souvent le forçage, augmenter sa puissance dans VTherm.
+
+## Évolutions possibles
+
+- **Secours local** : ajouter une sonde DS18B20 sur l'ESP et un `climate: thermostat` ESPHome hors-gel à environ 12 °C, actif seulement quand l'API HA est déconnectée.
+- **Interface locale** : l'écran SH1106 affiche l'état. L'encodeur rotatif et le menu de l'ancienne version (encore dans l'historique git) pourraient servir à un boost manuel.
+
+## Sources
+
+- Notice d'installation De Dietrich MS 24 BIC / MS 24 BIC FF, réf. 71.06199.02 (PDF local, non versionné) : raccordement du thermostat d'ambiance, paramètres et schéma de câblage
+- Versatile Thermostat : <https://github.com/jmcollin78/versatile_thermostat>, avec la documentation `documentation/en/feature-central-boiler.md` et `feature-autotpi.md`, et le site <https://www.versatile-thermostat.org>
+- Better Thermostat : <https://better-thermostat.org/>
+- Composant OpenTherm ESPHome : <https://esphome.io/components/opentherm/>
+- SAT : <https://github.com/Alexwijn/SAT> et le fil de discussion <https://community.home-assistant.io/t/custom-component-smart-autotune-thermostat/550542>
+- Generic Thermostat : <https://www.home-assistant.io/integrations/generic_thermostat>
+- Central Heating : <https://github.com/ErikVabu-Personal/heating-homeassistant>
+- Smart Heating Control : <https://github.com/sandreialexandru/Smart-Heating-Control>
+- Multi-TRV Heating Controller : <https://github.com/angelinid/MultiTRVHeating>
+- Temperature Scheduler : <https://github.com/cpiekacz/ha-temperature-scheduler>
+- Hestia Scheduler : <https://github.com/davidanderle/hacs-hestia-scheduler>
+- Smart Heating Schedule : <https://community.home-assistant.io/t/smart-heating-schedule-weekly-home-away-heating-schedules-for-any-climate-entity/1034569>
+- Secours ESPHome si HA plante : <https://community.home-assistant.io/t/shelly-esphome-to-act-as-a-thermostat-in-case-ha-crashes/1002575>

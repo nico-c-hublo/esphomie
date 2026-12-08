@@ -1,28 +1,32 @@
+# Interface chaudière : l'ESP32 remplace le contact sec du thermostat d'ambiance.
+#
+# La régulation est faite dans Home Assistant (Versatile Thermostat + têtes Zigbee).
+# Cet ESP ne fait qu'exposer une « demande de chauffe » et applique une sécurité :
+# si Home Assistant ne confirme plus la demande pendant `watchdog_timeout_min`
+# minutes, le relais est coupé (VTherm renvoie la commande via son keep-alive).
+# Voir docs/chauffage.md.
+
+substitutions:
+  watchdog_timeout_min: "15"
+
 esphome:
   name: esp-climate
+  friendly_name: Chaudière
+  project:
+    name: "esphomie.climate"
+    version: "0.3.0"
 
 esp32:
   board: az-delivery-devkit-v4
   framework:
     type: arduino
 
-# Enable logging
 logger:
-  level: DEBUG
+  level: INFO
 
-# Enable Home Assistant API
 api:
   encryption:
-    key: !secret alarm_panel_encrypt_key
-  # actions:
-  #   - action: start_boiler
-  #     then:
-  #       - switch.turn_on: switch_boiler
-  #       # - delay: 5m
-  #       # - switch.turn_off: switch_boiler
-  #   - action: stop_boiler
-  #     then:
-  #       - switch.turn_off: switch_boiler
+    key: !secret climate_encrypt_key
 
 ota:
   - platform: esphome
@@ -31,130 +35,149 @@ wifi:
   ssid: !secret wifi_ssid
   password: !secret wifi_password
 
-  # Enable fallback hotspot (captive portal) in case wifi connection fails
+  # Point d'accès de secours si le Wi-Fi est perdu
   ap:
     ssid: "climate Fallback Hotspot"
-    password: "OLGgKR0EZLAW"
+    password: !secret climate_fallback_password
 
 captive_portal:
 
+globals:
+  # Date (millis) de la dernière commande « marche » reçue de Home Assistant
+  - id: last_demand_ms
+    type: uint32_t
+    restore_value: no
+    initial_value: "0"
+  # Vrai quand le watchdog a coupé la chaudière ; effacé à la prochaine commande de HA
+  - id: watchdog_tripped
+    type: bool
+    restore_value: no
+    initial_value: "false"
+  # Compteur de pas (250 ms) pour le clignotement des LEDs
+  - id: led_tick
+    type: uint8_t
+    restore_value: no
+    initial_value: "0"
+
+# LEDs d'état, chacune avec une résistance de 220–330 Ω vers GND.
+#   Rouge  : fixe = watchdog déclenché (HA n'a plus confirmé la demande)
+#            clignote vite = Wi-Fi perdu
+#   Orange : fixe = relais fermé, la chaudière est en demande de chauffe
+#   Verte  : fixe = connecté à Home Assistant
+#            clignote lentement = Wi-Fi OK mais HA non connecté
+#   Les trois s'allument 3 s au démarrage (test des LEDs).
+output:
+  - platform: gpio
+    id: led_red
+    pin: GPIO25
+  - platform: gpio
+    id: led_orange
+    pin: GPIO26
+  - platform: gpio
+    id: led_green
+    pin: GPIO27
+
+switch:
+  # Relais physique câblé sur le bornier « thermostat d'ambiance » de la chaudière.
+  # Non exposé : seul le switch « Demande de chauffe » ci-dessous le pilote.
+  # Module 2 canaux à optocoupleurs, déclenché au niveau bas, cavalier JD-VCC retiré :
+  # VCC = 3V3, JD-VCC = 5V, IN1 = GPIO17. Voir docs/chauffage-cablage.md.
+  - platform: gpio
+    id: boiler_relay
+    internal: true
+    restore_mode: ALWAYS_OFF
+    pin:
+      number: GPIO17
+      inverted: true
+
+  # Entité pilotée par Home Assistant (chaudière centrale de Versatile Thermostat).
+  # turn_on_action s'exécute à chaque appel, même si le relais est déjà fermé :
+  # chaque keep-alive repousse donc l'échéance du watchdog.
+  - platform: template
+    id: boiler_demand
+    name: "Demande de chauffe"
+    icon: mdi:fire
+    restore_mode: ALWAYS_OFF
+    lambda: return id(boiler_relay).state;
+    turn_on_action:
+      - lambda: |-
+          id(last_demand_ms) = millis();
+          id(watchdog_tripped) = false;
+      - switch.turn_on: boiler_relay
+    turn_off_action:
+      - lambda: id(watchdog_tripped) = false;
+      - switch.turn_off: boiler_relay
+
+interval:
+  # Watchdog : coupe la chaudière si la demande n'est plus confirmée
+  # (Home Assistant arrêté, Wi-Fi perdu, automatisation bloquée…).
+  - interval: 30s
+    then:
+      - if:
+          condition:
+            lambda: |-
+              return id(boiler_relay).state &&
+                     (millis() - id(last_demand_ms)) > ${watchdog_timeout_min} * 60UL * 1000UL;
+          then:
+            - logger.log:
+                level: WARN
+                format: "Aucune confirmation de demande depuis ${watchdog_timeout_min} min : arrêt chaudière"
+            - lambda: id(watchdog_tripped) = true;
+            - switch.turn_off: boiler_relay
+
+  # Mise à jour des LEDs d'état (voir légende au bloc `output`)
+  - interval: 250ms
+    then:
+      - lambda: |-
+          const uint8_t tick = ++id(led_tick);
+          const bool fast = tick & 1;          // 2 Hz
+          const bool slow = (tick >> 2) & 1;   // 1 s allumée / 1 s éteinte
+          const bool wifi_ok = wifi::global_wifi_component->is_connected();
+          const bool api_ok = api::global_api_server->is_connected();
+
+          bool red = id(watchdog_tripped) || (!wifi_ok && fast);
+          bool orange = id(boiler_relay).state;
+          bool green = api_ok || (wifi_ok && slow);
+          if (millis() < 3000) red = orange = green = true;
+
+          id(led_red).set_state(red);
+          id(led_orange).set_state(orange);
+          id(led_green).set_state(green);
+
+sensor:
+  - platform: uptime
+    name: "Uptime"
+    entity_category: diagnostic
+  - platform: wifi_signal
+    name: "Signal Wi-Fi"
+    entity_category: diagnostic
 
 i2c:
   sda: 21
   scl: 22
-  #workaround for warning message "Component xxxxxx took a long time for an operation"
-  #https://github.com/esphome/issues/issues/4714#issuecomment-1648656912
-  #https://github.com/esphome/issues/issues/4717
+  # workaround « Component xxxxxx took a long time for an operation »
+  # https://github.com/esphome/issues/issues/4714#issuecomment-1648656912
   frequency: 400kHz
   scan: true
+
 font:
-  # gfonts://family[@weight]
   - file: "gfonts://Roboto"
     id: roboto
     size: 16
   - file: "gfonts://Material+Symbols+Outlined"
-    id: "icon50"
+    id: icon50
     size: 50
     glyphs: ["\U0000ef55", "\U0000f16d"]
+
 display:
   - platform: ssd1306_i2c
     id: mydisplay
     model: "SH1106 128x64"
-    pages:
-    - id: graph_page
-      lambda: |-
-        if (id(boiler_state)) {
-          it.print(0, 0, id(icon50), "\U0000ef55");
-          it.print(50, 20, id(roboto), "chauffe");
-        } else {
-          it.print(0, 0, id(icon50), "\U0000f16d");
-          it.print(50, 20, id(roboto), "arret");
-        }
-
-switch:
-  - platform: gpio
-    pin:
-      number: GPIO17
-      inverted: true
-    id: switch_boiler
-    name: "chaudiere"
-    on_turn_on:
-    - globals.set:
-        id: boiler_state
-        value: 'true'
-    # - component.update: mydisplay
-    on_turn_off:
-    - globals.set:
-        id: boiler_state
-        value: 'false'
-    # - component.update: mydisplay
-
-# binary_sensor:
-#   - platform: gpio
-#     pin: GPIO16
-#     name: "manual switch"
-#     device_class: power
-#     on_press:
-#       then:
-#         - switch.toggle: switch_boiler
-
-sensor:
-  - platform: rotary_encoder
-    id: button
-    name: "Rotary Encoder"
-    pin_a: GPIO25
-    pin_b: GPIO33
-    # filters:
-    #   debounce: 30ms
-    on_anticlockwise:
-      - logger.log:
-          format: "anticlockwise"
-          level: "INFO"
-      - display_menu.up: menu
-    on_clockwise:
-      - logger.log:
-          format: "clockwise"
-          level: "INFO"
-      - display_menu.down: menu
-binary_sensor:
-  - platform: gpio
-    pin:
-      number: GPIO32
-      # mode: INPUT_PULLUP
-      inverted: true
-    name: "Button"
-    on_click:
-      - logger.log:
-          format: "Button pressed"
-          level: "INFO"
-      # - if:
-      #     condition:
-      #       display_menu.is_active: menu
-      #     then:
-      #       - display_menu.enter: menu
-      #     else:
-      #       - display_menu.show:  menu
-
-
-# Example configuration entry
-
-graphical_display_menu:
-  id: menu
-  display: mydisplay
-  font: roboto
-  on_redraw:
-    then:
-      component.update: mydisplay
-  # active: false
-  mode: rotary
-  items:
-    - type: Label
-      text: Menu Item 1
-    - type: Label
-      text: Menu Item 2
-
-globals:
-  - id: boiler_state
-    type: bool
-    restore_value: no
-    initial_value: 'false'
+    lambda: |-
+      if (id(boiler_relay).state) {
+        it.print(0, 0, id(icon50), "\U0000ef55");
+        it.print(50, 20, id(roboto), "chauffe");
+      } else {
+        it.print(0, 0, id(icon50), "\U0000f16d");
+        it.print(50, 20, id(roboto), "arret");
+      }

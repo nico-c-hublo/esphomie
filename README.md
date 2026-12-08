@@ -8,6 +8,10 @@ This repository contains my personal projects using ESPHome, an open-source fram
 
 This is an attemps to create a DIY alarm panel to control Home assistant Alarmo service.
 
+### Project Climate (boiler interface)
+
+`climate.yaml`: an ESP32 + relay replacing the boiler's room-thermostat dry contact. Heating is regulated in Home Assistant (Versatile Thermostat + Zigbee TRVs); the ESP exposes a "heating demand" switch with a watchdog that turns the boiler off when Home Assistant stops confirming the demand. See [docs/chauffage.md](docs/chauffage.md).
+
 ## Getting Started
 
 To get started with these projects, follow the steps below:

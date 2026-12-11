@@ -9,8 +9,8 @@
 //     bouton rotatif.
 // Le couvercle se visse (6 vis M3) : il faut un outil pour l'ouvrir.
 //
-// Les cotes marquées « À MESURER » dépendent des cartes achetées : les vérifier
-// au pied à coulisse avant d'imprimer. Voir docs/boitier.md.
+// Les cotes des cartes ont été mesurées sur les pièces achetées. Pour d'autres
+// cartes, les reprendre au pied à coulisse avant d'imprimer. Voir docs/boitier.md.
 //
 // Export : choisir `part`, puis F6 et « Export STL ». En ligne de commande :
 //   openscad -D 'part="boitier"'   -o boitier.stl   boitier_chaudiere.scad
@@ -29,21 +29,29 @@ inner_h = 32;    // hauteur utile intérieure
 corner_r = 3;    // arrondi des angles extérieurs
 fit = 0.3;       // jeu d'emboîtement du couvercle
 
-/* [Module relais 2 canaux — À MESURER] */
+// Cotes des cartes mesurées au pied à coulisse le 12 décembre 2026 (voir
+// docs/boitier.md, « Cotes mesurées »).
+
+/* [Module relais 2 canaux] */
 // Longueur (côté borniers) × profondeur de la carte
-relay_pcb = [50, 39];
-// Trous de fixation [u, v] : u le long du côté borniers, v depuis ce côté
-relay_holes = [[3, 3], [47, 3], [3, 36], [47, 36]];
+relay_pcb = [38, 50];
+// Trous de fixation [u, v] : u le long du côté borniers, v depuis ce côté.
+// Trous de 3 mm à 3 mm des bords.
+relay_holes = [[3, 3], [35, 3], [3, 47], [35, 47]];
 relay_hole_d = 2.6;        // avant-trou pour vis M3 autotaraudeuse
 relay_standoff_h = 5;
+relay_h = 15.5;            // dessus des relais au-dessus de la carte
+relay_term = [8.5, 10];    // borniers : largeur × hauteur
+relay_term_inset = 4.5;    // les borniers sont en retrait du bord de la carte
+relay_header_h = 8.5;      // connecteur basse tension, picots droits, bord opposé aux borniers
 term_gap = 26;             // place devant les borniers pour les fils 230 V
 header_gap = 8;            // entre les connecteurs basse tension et la cloison
 
-/* [Carte ESP32 — À MESURER] */
+/* [Carte ESP32] */
 lv_board = "adaptateur"; // [adaptateur, plaque_5x7]
 lv_standoff_h = 5;
-usb_space = 16;  // sous la carte : prise micro-USB et rayon du câble
-top_space = 14;  // au-dessus de la carte : antenne de l'ESP32 et connecteur de l'écran
+usb_space = 16;  // sous la carte : bout de la fiche micro-USB et câble
+top_space = 14;  // au-dessus de la carte : connecteur de l'écran
 
 /* [Entrée du câble 230 V] */
 hv_entry = "arriere"; // [arriere, presse_etoupe, les_deux]
@@ -55,32 +63,48 @@ usb_w = 6;        // largeur de l'encoche
 usb_depth = 12;   // profondeur de l'encoche depuis le haut de la paroi
 usb_cable_d = 4.5;
 
-/* [Module feu tricolore 3 LEDs — À MESURER] */
-// Carte verticale : LED rouge en haut, connecteur 4 broches en bas.
+/* [Module feu tricolore 3 LEDs] */
+// Carte verticale en T, LED rouge en haut : une tête qui porte les 3 LEDs, un
+// col étroit, puis un pied avec 2 trous et le connecteur 4 broches, coudé dans
+// le plan de la carte, vers le bas. Les trois parties sont centrées sur l'axe des LEDs.
 led_d = 8;                 // diamètre des LEDs (trou : + 0,4)
-led_pitch = 13;            // entraxe des LEDs
-led_mod_pcb = [21, 56];    // largeur × longueur de la carte, broches non comprises
-led_top = 8;               // centre de la LED rouge depuis le haut de la carte
-led_mod_h = 11;            // du dessous de la carte au sommet des LEDs
+led_collar_d = 9;          // collerette à la base des LEDs
+led_pitch = 11;            // entraxe des LEDs
+led_head = [13, 35];       // tête : largeur × hauteur
+led_neck = [5, 12];        // col
+led_foot = [21.5, 8.5];    // pied, broches non comprises
+led_top = 5.5;             // centre de la LED rouge depuis le haut de la tête
+led_mod_h = 12.5;          // du dessous de la carte au sommet des LEDs
 led_proud = 2;             // les LEDs dépassent d'autant de la face avant
-// Trou de fixation : [décalage depuis l'axe des LEDs, distance depuis le haut]
-led_mod_hole = [-6, 50];
+led_holes = [15, 4.5];     // trous Ø 3 du pied : entraxe, centre depuis le bas de la carte
 led_peg_hole = 1.7;        // avant-trou pour vis M2 × 6 autotaraudeuse
 
-/* [Écran OLED SH1106 1,3" — À MESURER] */
+/* [Écran OLED SH1106 1,3"] */
 oled = true;                 // false : couvercle à LEDs seules, comme en 0.4.0
 oled_pcb = [35.4, 33.5];     // carte de l'écran, connecteur en haut
-oled_holes = [30.4, 28.4];   // entraxe des 4 trous de fixation (Ø 3 en général)
+oled_holes = [30.4, 28.4];   // entraxe des 4 trous de fixation Ø 3
 oled_win = [31, 16];         // fenêtre : zone active (29,4 × 14,7) + marge
 oled_win_dy = 1.5;           // centre de la zone active au-dessus du centre de la carte
-oled_glass_t = 2.0;          // épaisseur verre + adhésif, devant la carte
+oled_glass = [35, 22];       // verre
+oled_glass_dy = -0.25;       // centre du verre au-dessus du centre de la carte
+oled_glass_t = 3.0;          // du dessus de la carte à la face avant du verre
+oled_back_h = 1.5;           // composants au dos de la carte
 oled_peg_hole = 1.7;         // avant-trou pour vis M2 × 4 autotaraudeuse
 
-/* [Bouton rotatif KY-040 / EC11 — À MESURER] */
+/* [Bouton rotatif KY-040] */
+// Monté broches vers le haut du boîtier. Cotes dans cette position, alors qu'il
+// a été mesuré broches en bas (voir docs/boitier.md, « Cotes mesurées »).
 enc_hole_d = 7.4;            // canon fileté M7
-enc_pcb = [19, 26];          // carte du module, encodeur côté bas, broches en haut
-enc_off = 7;                 // axe de l'encodeur depuis le bas de sa carte
-enc_body_h = 7;              // corps de l'encodeur sous le couvercle
+enc_pcb = [19, 26];          // carte, connecteur coudé non compris
+enc_axis = [8, 10];          // axe de l'encodeur depuis le bord gauche et le bord bas de la carte
+enc_body = 12.5;             // côté du corps carré de l'encodeur
+enc_body_h = 7;              // corps : du dessus de la carte à la base du canon
+// Trous Ø 3 de la carte, depuis l'axe : sur le bord droit, au-dessus et en dessous
+enc_holes = [[8.5, -5.5], [8.5, 11.5]];
+enc_tab = [0, -7.8];         // ergot anti-rotation, depuis l'axe : logé dans une cuvette du couvercle
+enc_header_x = -0.5;         // centre du connecteur coudé, depuis l'axe
+enc_header_h = 4;            // connecteur : hauteur depuis le dessous de la carte
+enc_peg_hole = 1.7;          // avant-trou pour vis M2 × 6 autotaraudeuse
 
 /* [Couvercle] */
 skirt_t = 1.6;   // jupe d'emboîtement
@@ -98,25 +122,34 @@ $fn = 48;
 // ---------------------------------------------------------------------------
 // Cartes basse tension, vues de face dans le boîtier : ESP32 debout, antenne
 // en haut, prise USB en bas. Cotes [largeur, hauteur] dans cette position.
-// « adaptateur » : « ESP32 Terminal Adapter » 38 broches, environ 74 × 67 mm,
+// « adaptateur » : « ESP32 Terminal Adapter » 38 broches, 66,2 × 78,5 mm,
 //   posé borniers à gauche (rang 5V…3V3, côté cloison) et à droite (rang
-//   CLK…GND). Cotes estimées sur photo : À MESURER.
+//   CLK…GND). Trous Ø 3,5 à 3 mm des bords. Borniers de 7 × 9 mm sur 67 mm
+//   de long, en retrait de 5,5 mm du bord. ESP32 enfiché : prise USB à 33 mm
+//   du bord gauche, bas de l'ESP32 à 14,5 mm du bas de la carte, point le plus
+//   haut à 17,5 mm au-dessus de la carte.
 // « plaque_5x7 » : plaque pastillée 50 × 70 mm, trous Ø 2 (vis M2).
 
 is_plaque = lv_board == "plaque_5x7";
-lv_pcb = is_plaque ? [50, 70] : [67, 74];
+lv_pcb = is_plaque ? [50, 70] : [66.2, 78.5];
 lv_holes = is_plaque
     ? [[2.5, 2.5], [47.5, 2.5], [2.5, 67.5], [47.5, 67.5]]
-    : [[3, 3], [64, 3], [3, 71], [64, 71]];
+    : [[3, 3], [63.2, 3], [3, 75.5], [63.2, 75.5]];
 lv_hole_d = is_plaque ? 1.7 : 2.6;
-// Les borniers de l'adaptateur s'ouvrent vers ses bords : place pour les fils
-lv_margin_x = is_plaque ? 5 : 11;
+lv_term = [7, 9, 67];         // borniers de l'adaptateur : largeur, hauteur, longueur
+lv_term_inset = 5.5;          // retrait des borniers depuis le bord de la carte
+esp_usb_x = 33;               // centre de la prise USB depuis le bord gauche de la carte
+esp_y0 = 14.5;                // bas de l'ESP32 depuis le bas de la carte
+esp_top = 17.5;               // point le plus haut de l'ESP32 au-dessus de la carte
+// Les borniers de l'adaptateur s'ouvrent vers ses bords : 11 mm devant chaque
+// rangée pour les fils
+lv_margin_x = is_plaque ? 5 : 11 - lv_term_inset;
 
 // ---------------------------------------------------------------------------
 // Cotes dérivées. Origine : angle extérieur bas gauche du fond, vu de face.
 // x vers la droite, y vers le haut (sur le mur), z vers l'avant.
 
-hv_w = term_gap + relay_pcb[1] + header_gap;   // largeur intérieure 230 V
+hv_w = term_gap - relay_term_inset + relay_pcb[1] + header_gap;   // largeur intérieure 230 V
 lv_w = lv_pcb[0] + 2 * lv_margin_x;            // largeur intérieure BT
 in_y = max(relay_pcb[0] + 30, lv_pcb[1] + usb_space + top_space);
 
@@ -129,7 +162,7 @@ part_x0 = wall + hv_w;          // cloison
 lv_x0 = part_x0 + wall;
 in_y0 = wall;
 
-relay_x0 = hv_x0 + term_gap;    // bord borniers du module relais
+relay_x0 = hv_x0 + term_gap - relay_term_inset;   // bord de la carte relais, côté borniers
 relay_y0 = in_y0 + (in_y - relay_pcb[0]) / 2;
 lv_bx0 = lv_x0 + lv_margin_x;
 lv_by0 = in_y0 + usb_space;
@@ -155,7 +188,7 @@ rear_slot = [16, 10];
 rear_slot_c = [hv_x0 + 14, in_y0 + 12];
 gland_x = hv_x0 + 18;
 
-usb_x = lv_bx0 + lv_pcb[0] / 2;
+usb_x = lv_bx0 + (is_plaque ? lv_pcb[0] / 2 : esp_usb_x);
 
 // Vis du couvercle : 4 angles + 2 aux extrémités de la cloison.
 // Les colonnes mordent de 1 mm dans les parois pour s'y souder.
@@ -167,21 +200,26 @@ post_pos = [
 
 // Module feu tricolore : debout contre la paroi droite, au-dessus des borniers
 // de droite, à l'écart de l'ESP32. Son haut reste sous la colonne d'angle.
-led_mod_x = W - wall - fit - skirt_t - 1 - led_mod_pcb[0] / 2;   // axe des LEDs
+led_mod_w = max(led_head[0], led_neck[0], led_foot[0]);
+led_mod_len = led_foot[1] + led_neck[1] + led_head[1];
+led_mod_x = W - wall - fit - skirt_t - 1 - led_mod_w / 2;   // axe des LEDs
 led_mod_top = D - po - (post_d + 2 * fit) / 2 - 1;
+led_mod_bot = led_mod_top - led_mod_len;                    // bas du pied
 led_y = [for (i = [0 : 2]) led_mod_top - led_top - i * led_pitch];
 led_pcb_z = H + lid_t + led_proud - led_mod_h;   // dessous de la carte
-led_peg = [led_mod_x + led_mod_hole[0], led_mod_top - led_mod_hole[1]];
+led_pegs = [for (s = [-1, 1]) [led_mod_x + s * led_holes[0] / 2, led_mod_bot + led_holes[1]]];
 led_labels = ["Alarme", "Chauffe", "HA"];
 led_colors = ["red", "yellow", "green"];
 
 // Écran : entre la cloison et le module LEDs, en haut. Son connecteur (en haut)
 // tombe dans la marge haute, au-dessus de l'antenne et non de l'ESP32.
-oled_c = [(part_x0 + wall + post_d / 2 + led_mod_x - led_mod_pcb[0] / 2) / 2,
+oled_c = [(part_x0 + wall + post_d / 2 + led_mod_x - led_mod_w / 2) / 2,
           D - wall - fit - skirt_t - 0.5 - oled_pcb[1] / 2];
 oled_win_c = oled_c + [0, oled_win_dy];
-// Bouton rotatif : en bas à gauche, au-dessus des borniers de gauche
-enc_c = [lv_x0 + 20, in_y0 + 16];
+// Bouton rotatif : en bas à gauche, au-dessus des borniers de gauche. Sa carte
+// reste sous le bas de l'ESP32 et son connecteur à gauche de l'ESP32.
+enc_c = [lv_x0 + 18, in_y0 + 13];
+enc_pcb_z = H - enc_body_h - 1.6;   // dessous de la carte du bouton
 
 
 echo(str("Boîtier : ", W, " × ", D, " × ", H + lid_t, " mm (hors oreilles)"));
@@ -301,6 +339,7 @@ module engravings_2d() {
         translate([lv_x0 + lv_w / 2, D / 2 - 10]) text("Chaudière", size = 6, font = "Liberation Sans:style=Bold", halign = "center", valign = "center");
 }
 
+function enc_hole_pos() = [for (h = enc_holes) enc_c + h];
 function oled_hole_pos() = [for (sx = [-1, 1], sy = [-1, 1]) oled_c + [sx * oled_holes[0] / 2, sy * oled_holes[1] / 2]];
 
 module lid() {
@@ -326,11 +365,14 @@ module lid() {
             // Languette qui referme l'encoche USB au-dessus du câble
             translate([usb_x - usb_w / 2 + fit, 0, H - usb_depth + usb_cable_d])
                 cube([usb_w - 2 * fit, wall, usb_depth - usb_cable_d + 0.01]);
-            // Plot de fixation du module LEDs
-            translate([led_peg[0], led_peg[1], led_pcb_z + 1.6]) cylinder(d = 4.5, h = H - led_pcb_z - 1.6 + 0.01);
-            // Plots de l'écran : la carte s'y visse, le verre vient contre le couvercle
-            if (oled)
+            // Plots de fixation du module LEDs, sous les 2 trous du pied
+            for (p = led_pegs) translate([p[0], p[1], led_pcb_z + 1.6]) cylinder(d = 4, h = H - led_pcb_z - 1.6 + 0.01);
+            if (oled) {
+                // Plots de l'écran : la carte s'y visse, le verre vient contre le couvercle
                 for (p = oled_hole_pos()) translate([p[0], p[1], H - oled_glass_t]) cylinder(d = 4, h = oled_glass_t + 0.01);
+                // Plots du bouton : ils tiennent la carte à la hauteur du corps de l'encodeur
+                for (p = enc_hole_pos()) translate([p[0], p[1], H - enc_body_h]) cylinder(d = 4, h = enc_body_h + 0.01);
+            }
         }
         for (p = post_pos) {
             translate([p[0], p[1], H - skirt_h - 1]) cylinder(d = post_clear, h = skirt_h + 1);
@@ -338,7 +380,7 @@ module lid() {
             translate([p[0], p[1], H + lid_t - (csk_d - lid_screw_d) / 2]) cylinder(d1 = lid_screw_d, d2 = csk_d, h = (csk_d - lid_screw_d) / 2 + 0.01);
         }
         for (y = led_y) translate([led_mod_x, y, H - 1]) cylinder(d = led_d + 0.4, h = lid_t + 2);
-        translate([led_peg[0], led_peg[1], led_pcb_z]) cylinder(d = led_peg_hole, h = H - led_pcb_z + 1.4);
+        for (p = led_pegs) translate([p[0], p[1], led_pcb_z]) cylinder(d = led_peg_hole, h = H - led_pcb_z + 1.4);
         if (oled) {
             // Fenêtre de l'écran, chanfreinée à 45° côté face avant
             translate([oled_win_c[0], oled_win_c[1], H - 1]) linear_extrude(1 + lid_t - 1.2 + 0.01)
@@ -347,8 +389,10 @@ module lid() {
                 linear_extrude(1.2 + 0.01, scale = [(oled_win[0] + 2.6) / oled_win[0], (oled_win[1] + 2.6) / oled_win[1]])
                     square(oled_win, center = true);
             for (p = oled_hole_pos()) translate([p[0], p[1], H - oled_glass_t - 1]) cylinder(d = oled_peg_hole, h = oled_glass_t + 1 + 1.4);
-            // Canon du bouton rotatif
+            // Canon du bouton rotatif, cuvette de son ergot anti-rotation, avant-trous de ses plots
             translate([enc_c[0], enc_c[1], H - 1]) cylinder(d = enc_hole_d, h = lid_t + 2);
+            translate([enc_c[0] + enc_tab[0], enc_c[1] + enc_tab[1], H - 1]) cylinder(d = 2.8, h = 1 + lid_t - 0.8);
+            for (p = enc_hole_pos()) translate([p[0], p[1], H - enc_body_h - 1]) cylinder(d = enc_peg_hole, h = enc_body_h + 1 + 1.4);
         }
         translate([0, 0, H + lid_t - 0.6]) linear_extrude(1) engravings_2d();
     }
@@ -370,58 +414,80 @@ module clamp() {
 // ---------------------------------------------------------------------------
 // Fantômes des cartes, pour vérifier l'encombrement dans l'assemblage
 
-// Module relais : carte, deux relais, borniers côté gauche
+// Module relais : carte, deux relais, borniers côté gauche (en retrait du bord),
+// connecteur basse tension à picots droits côté cloison, avec ses fils Dupont
 module ghost_relay() {
     translate([relay_x0, relay_y0, floor_t + relay_standoff_h]) {
         cube([relay_pcb[1], relay_pcb[0], 1.6]);
         for (u = [relay_pcb[0] * 0.25, relay_pcb[0] * 0.75])
-            translate([10, u - 7.5, 1.6]) cube([19, 15, 15.5]);
-        translate([0, 3, 1.6]) cube([8, relay_pcb[0] - 6, 10]);
+            translate([relay_term_inset + relay_term[0] + 2, u - 7.75, 1.6]) cube([19, 15.5, relay_h]);
+        translate([relay_term_inset, 2, 1.6]) cube([relay_term[0], relay_pcb[0] - 4, relay_term[1]]);
+        translate([relay_pcb[1] - 4.5, relay_pcb[0] / 2 - 8, 1.6]) cube([2.5, 16, relay_header_h + 14]);
     }
 }
 
-// Carte support, ses borniers (adaptateur) et l'ESP32 DevKit (28 × 55)
+// Carte support, ses borniers (adaptateur), l'ESP32 DevKit (28 × 55) compté
+// sur toute sa hauteur, et la fiche micro-USB
 module ghost_lv() {
     translate([lv_bx0, lv_by0, floor_t + lv_standoff_h]) {
         cube([lv_pcb[0], lv_pcb[1], 1.6]);
-        translate([(lv_pcb[0] - 28) / 2, (lv_pcb[1] - 55) / 2, 1.6 + 8.5]) cube([28, 55, 4.8]);
-        if (!is_plaque)
-            for (x = [0, lv_pcb[0] - 7.5]) translate([x, (lv_pcb[1] - 66.5) / 2, 1.6]) cube([7.5, 66.5, 10]);
+        if (is_plaque)
+            translate([(lv_pcb[0] - 28) / 2, (lv_pcb[1] - 55) / 2, 1.6 + 8.5]) cube([28, 55, 4.8]);
+        else {
+            translate([esp_usb_x - 14, esp_y0, 1.6]) cube([28, 55, esp_top]);
+            translate([esp_usb_x - 5.5, esp_y0 - 19, 1.6 + esp_top - 5.1]) cube([11, 19, 7]);
+            for (x = [lv_term_inset, lv_pcb[0] - lv_term_inset - lv_term[0]])
+                translate([x, (lv_pcb[1] - lv_term[2]) / 2, 1.6]) cube([lv_term[0], lv_term[2], lv_term[1]]);
+        }
     }
 }
 
 // Écran et bouton rotatif, en position montée sous le couvercle (z = H).
-// Connecteurs droits avec fils Dupont, le cas le plus encombrant.
+// Connecteurs avec fils Dupont, le cas le plus encombrant.
 module ghost_oled() {
     translate([oled_c[0] - oled_pcb[0] / 2, oled_c[1] - oled_pcb[1] / 2, H - oled_glass_t - 1.6]) {
         cube([oled_pcb[0], oled_pcb[1], 1.6]);
+        translate([4, 4, -oled_back_h]) cube([oled_pcb[0] - 8, oled_pcb[1] - 12, oled_back_h]);
         translate([(oled_pcb[0] - 10.2) / 2, oled_pcb[1] - 3.8, -16.5]) cube([10.2, 2.5, 16.5]);
     }
-    translate([oled_c[0] - 17.5, oled_c[1] - 10, H - oled_glass_t]) cube([35, 22, oled_glass_t - 0.05]);
+    translate([oled_c[0] - oled_glass[0] / 2, oled_c[1] + oled_glass_dy - oled_glass[1] / 2, H - oled_glass_t])
+        cube([oled_glass[0], oled_glass[1], oled_glass_t - 0.05]);
 }
 
+// Bouton : corps de l'encodeur contre le couvercle, carte percée de ses 2 trous,
+// connecteur coudé dans le plan de la carte, vers le haut, avec ses fils Dupont
 module ghost_encoder() {
     translate([enc_c[0], enc_c[1], 0]) {
-        translate([-6, -6, H - enc_body_h]) cube([12, 12, enc_body_h - 0.05]);
-        translate([-enc_pcb[0] / 2, -enc_off, H - enc_body_h - 1.6]) cube([enc_pcb[0], enc_pcb[1], 1.6]);
-        // Broches coudées et fils Dupont, vers le haut de la carte
-        translate([-6.5, enc_pcb[1] - enc_off, H - enc_body_h - 1.6 - 2.5]) cube([13, 22, 2.5]);
+        translate([-enc_body / 2, -enc_body / 2, H - enc_body_h]) cube([enc_body, enc_body, enc_body_h - 0.05]);
+        difference() {
+            translate([-enc_axis[0], -enc_axis[1], enc_pcb_z]) cube([enc_pcb[0], enc_pcb[1], 1.6 - 0.05]);
+            for (h = enc_holes) translate([h[0], h[1], enc_pcb_z - 1]) cylinder(d = 3, h = 4);
+        }
+        translate([enc_header_x - 6.5, enc_pcb[1] - enc_axis[1] - 2.5, enc_pcb_z]) cube([13, 22.5, enc_header_h]);
     }
 }
 
-// Module feu tricolore : carte, LEDs à travers le couvercle, broches et fils Dupont
-// dans le plan de la carte, vers le bas.
+module led_mod_2d() {
+    translate([-led_foot[0] / 2, 0]) square(led_foot);
+    translate([-led_neck[0] / 2, led_foot[1] - 0.01]) square([led_neck[0], led_neck[1] + 0.02]);
+    translate([-led_head[0] / 2, led_foot[1] + led_neck[1]]) square(led_head);
+}
+
+// Module feu tricolore : carte en T percée de ses 2 trous, LEDs à travers le
+// couvercle, connecteur coudé et fils Dupont dans le plan de la carte, vers le bas.
 module ghost_leds(colored = false) {
-    translate([led_mod_x - led_mod_pcb[0] / 2, led_mod_top - led_mod_pcb[1], led_pcb_z]) {
+    translate([led_mod_x, led_mod_bot, led_pcb_z]) {
         difference() {
-            cube([led_mod_pcb[0], led_mod_pcb[1], 1.6]);
-            translate([led_mod_pcb[0] / 2 + led_mod_hole[0], led_mod_pcb[1] - led_mod_hole[1], -1]) cylinder(d = 2.2, h = 4);
+            linear_extrude(1.6) led_mod_2d();
+            for (s = [-1, 1]) translate([s * led_holes[0] / 2, led_holes[1], -1]) cylinder(d = 3, h = 4);
         }
-        translate([(led_mod_pcb[0] - 10.2) / 2, -20, 0]) cube([10.2, 20, 2.5]);
+        translate([-5.1, -20, 0]) cube([10.2, 22.5, 4.1]);
     }
     for (i = [0 : 2])
-        color(colored ? led_colors[i] : undef)
-            translate([led_mod_x, led_y[i], led_pcb_z + 1.6]) cylinder(d = led_d, h = led_mod_h - 1.6);
+        color(colored ? led_colors[i] : undef) translate([led_mod_x, led_y[i], led_pcb_z + 1.6]) {
+            cylinder(d = led_collar_d, h = 1);
+            cylinder(d = led_d, h = led_mod_h - 1.6);
+        }
 }
 
 module ghosts() {

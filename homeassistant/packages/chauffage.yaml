@@ -105,6 +105,61 @@ template:
             {% endfor %}
             {{ ns.l | sort(attribute='ecart', reverse=true) }}
 
+      # Moyenne simple des températures des pièces reliées à la chaudière,
+      # quel que soit leur mode. Lucas (radiateur électrique) n'en fait pas partie.
+      - name: "Chauffage température moyenne"
+        unique_id: chauffage_temperature_moyenne
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        icon: mdi:home-thermometer
+        state: >
+          {% set ns = namespace(l=[]) %}
+          {% for s in states.climate
+               if (s.attributes.configuration | default({})).is_used_by_central_boiler | default(false)
+               and s.attributes.current_temperature is number %}
+            {% set ns.l = ns.l + [s.attributes.current_temperature] %}
+          {% endfor %}
+          {{ (ns.l | sum / ns.l | count) | round(1) if ns.l else none }}
+
+      # Nombre de pièces (VTherm) en chauffe. À ne pas confondre avec
+      # sensor.nb_device_active_for_boiler, qui compte les têtes.
+      - name: "Chauffage pièces en demande"
+        unique_id: chauffage_pieces_en_demande
+        state_class: measurement
+        icon: mdi:radiator
+        state: >
+          {% set ns = namespace(n=0) %}
+          {% for s in states.climate
+               if (s.attributes.configuration | default({})).is_used_by_central_boiler | default(false)
+               and s.state == 'heat'
+               and s.attributes.hvac_action == 'heating' %}
+            {% set ns.n = ns.n + 1 %}
+          {% endfor %}
+          {{ ns.n }}
+
+      # Résumé compact des pièces pour l'écran de l'ESP (climate.yaml) :
+      #   « nom|température|consigne|état;… », trié par nom.
+      #   état : C = en chauffe, A = en attente (mode heat), O = arrêt.
+      # Le nom est coupé au premier « / » et à 9 caractères.
+      # Inutile dans l'historique : l'exclure du recorder si on le souhaite.
+      - name: "Chauffage pièces écran"
+        unique_id: chauffage_pieces_ecran
+        icon: mdi:format-list-text
+        state: >
+          {% set ns = namespace(l=[]) %}
+          {% for s in states.climate | sort(attribute='name')
+               if (s.attributes.configuration | default({})).is_used_by_central_boiler | default(false) %}
+            {% set t = s.attributes.current_temperature %}
+            {% set c = s.attributes.temperature %}
+            {% set e = 'O' if s.state != 'heat' else ('C' if s.attributes.hvac_action == 'heating' else 'A') %}
+            {% set ns.l = ns.l + [(s.name.split('/')[0] | trim)[:9]
+                 ~ '|' ~ (t | round(1) if t is number else '')
+                 ~ '|' ~ (c | round(1) if c is number else '')
+                 ~ '|' ~ e] %}
+          {% endfor %}
+          {{ (ns.l | join(';'))[:255] }}
+
   - binary_sensor:
       # Filet de sécurité : une pièce est à `ecart_forcage` sous sa consigne
       # depuis `delai_forcage` minutes. Une fois actif, il le reste jusqu'à ce

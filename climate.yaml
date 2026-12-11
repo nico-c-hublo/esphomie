@@ -4,17 +4,24 @@
 # Cet ESP ne fait qu'exposer une « demande de chauffe » et applique une sécurité :
 # si Home Assistant ne confirme plus la demande pendant `watchdog_timeout_min`
 # minutes, le relais est coupé (VTherm renvoie la commande via son keep-alive).
-# Voir docs/chauffage.md.
+# Voir docs/chauffage.md. Boîtier imprimable : hardware/boitier_chaudiere.scad.
+#
+# 0.4.0 : écran OLED retiré, les 3 LEDs suffisent.
+# 0.5.0 : écran OLED de retour, éteint par défaut et réveillé par un bouton
+#         rotatif. Les LEDs restent le voyant permanent (voir docs/boitier.md).
 
 substitutions:
   watchdog_timeout_min: "15"
+  version: "0.5.0"
+  # L'écran s'éteint après ce délai sans action sur le bouton (usure de l'OLED)
+  screen_timeout_s: "30"
 
 esphome:
   name: esp-climate
   friendly_name: Chaudière
   project:
     name: "esphomie.climate"
-    version: "0.3.0"
+    version: "${version}"
 
 esp32:
   board: az-delivery-devkit-v4
@@ -59,10 +66,50 @@ globals:
     restore_value: no
     initial_value: "0"
 
-# LEDs d'état, chacune avec une résistance de 220–330 Ω vers GND.
+  # Interface : page affichée (0 Accueil, 1 Pièces, 2 Historique, 3 Forçage,
+  # 4 Système), défilement de la liste des pièces, écran allumé, dernière action.
+  - id: ui_page
+    type: int
+    restore_value: no
+    initial_value: "0"
+  - id: ui_scroll
+    type: uint8_t
+    restore_value: no
+    initial_value: "0"
+  - id: ui_on
+    type: bool
+    restore_value: no
+    initial_value: "true"
+  - id: ui_last_input_ms
+    type: uint32_t
+    restore_value: no
+    initial_value: "0"
+
+  # Historique 24 h pour la page « Historique » : 128 points de 675 s (une colonne
+  # de pixels chacun). Température moyenne en dixièmes de °C (INT16_MIN = pas de
+  # donnée) et part du temps de chauffe en %. Perdu au redémarrage.
+  - id: hist_temp
+    type: std::vector<int16_t>
+    restore_value: no
+    initial_value: "std::vector<int16_t>(128, INT16_MIN)"
+  - id: hist_heat
+    type: std::vector<uint8_t>
+    restore_value: no
+    initial_value: "std::vector<uint8_t>(128, 0)"
+  - id: hist_tick
+    type: uint8_t
+    restore_value: no
+    initial_value: "0"
+  - id: hist_heat_acc
+    type: uint8_t
+    restore_value: no
+    initial_value: "0"
+
+# LEDs d'état : module « feu tricolore » à 3 LEDs, résistances intégrées,
+# cathode commune sur GND (broches R, Y, G, GND).
 #   Rouge  : fixe = watchdog déclenché (HA n'a plus confirmé la demande)
 #            clignote vite = Wi-Fi perdu
-#   Orange : fixe = relais fermé, la chaudière est en demande de chauffe
+#   Jaune  : fixe = relais fermé, la chaudière est en demande de chauffe
 #   Verte  : fixe = connecté à Home Assistant
 #            clignote lentement = Wi-Fi OK mais HA non connecté
 #   Les trois s'allument 3 s au démarrage (test des LEDs).
@@ -71,7 +118,7 @@ output:
     id: led_red
     pin: GPIO25
   - platform: gpio
-    id: led_orange
+    id: led_yellow
     pin: GPIO26
   - platform: gpio
     id: led_green
@@ -136,48 +183,420 @@ interval:
           const bool api_ok = api::global_api_server->is_connected();
 
           bool red = id(watchdog_tripped) || (!wifi_ok && fast);
-          bool orange = id(boiler_relay).state;
+          bool yellow = id(boiler_relay).state;
           bool green = api_ok || (wifi_ok && slow);
-          if (millis() < 3000) red = orange = green = true;
+          if (millis() < 3000) red = yellow = green = true;
 
           id(led_red).set_state(red);
-          id(led_orange).set_state(orange);
+          id(led_yellow).set_state(yellow);
           id(led_green).set_state(green);
 
-sensor:
-  - platform: uptime
-    name: "Uptime"
-    entity_category: diagnostic
-  - platform: wifi_signal
-    name: "Signal Wi-Fi"
-    entity_category: diagnostic
+  # Écran : rafraîchi tant qu'il est allumé, éteint après ${screen_timeout_s} s
+  # sans action. Un OLED qui affiche une image fixe 24 h/24 marque en quelques mois.
+  - interval: 500ms
+    then:
+      - lambda: |-
+          if (!id(ui_on)) return;
+          if (millis() - id(ui_last_input_ms) > ${screen_timeout_s} * 1000UL) {
+            id(ui_on) = false;
+            id(ui_page) = 0;
+            id(screen).turn_off();
+            return;
+          }
+          id(screen).update();
 
+  # Historique : un point toutes les 45 × 15 s = 675 s, soit 128 points en 24 h.
+  - interval: 15s
+    then:
+      - lambda: |-
+          if (id(boiler_relay).state) id(hist_heat_acc)++;
+          if (++id(hist_tick) < 45) return;
+          const float m = id(ha_t_moy).state;
+          const bool ok = api::global_api_server->is_connected() && !std::isnan(m);
+          auto &t = id(hist_temp);
+          auto &h = id(hist_heat);
+          t.erase(t.begin());
+          t.push_back(ok ? (int16_t) lroundf(m * 10) : INT16_MIN);
+          h.erase(h.begin());
+          h.push_back(id(hist_heat_acc) * 100 / 45);
+          id(hist_tick) = 0;
+          id(hist_heat_acc) = 0;
+
+# Action sur le bouton rotatif. sens : +1 / -1 = rotation, 0 = appui.
+# Le premier geste ne fait que rallumer l'écran, sur la page Accueil.
+script:
+  - id: ui_input
+    parameters:
+      sens: int
+    then:
+      - lambda: |-
+          id(ui_last_input_ms) = millis();
+          if (!id(ui_on)) {
+            id(ui_on) = true;
+            id(ui_page) = 0;
+            id(screen).turn_on();
+          } else if (sens != 0) {
+            id(ui_page) = (id(ui_page) + sens + 5) % 5;
+            id(ui_scroll) = 0;
+          } else if (id(ui_page) == 1) {
+            id(ui_scroll)++;        // page suivante de la liste des pièces
+          } else if (id(ui_page) != 3) {
+            id(ui_page) = 0;        // l'appui sur la page Forçage est traité à part
+          }
+          id(screen).update();
+
+# Écran SH1106 1,3" en I²C (adresse 0x3C, vérifiée le 8 déc. 2026).
 i2c:
-  sda: 21
-  scl: 22
+  sda: GPIO21
+  scl: GPIO22
   # workaround « Component xxxxxx took a long time for an operation »
   # https://github.com/esphome/issues/issues/4714#issuecomment-1648656912
   frequency: 400kHz
-  scan: true
 
+# Polices stockées dans fonts/ (voir fonts/README.md) : seuls les caractères
+# listés sont embarqués.
 font:
-  - file: "gfonts://Roboto"
-    id: roboto
+  - file: fonts/DejaVuSans.ttf
+    id: f_small
+    size: 10
+    glyphs: &glyphs " !\"#%'()*+,-./0123456789:;<=>?ABCDEFGHIJKLMNOPQRSTUVWXYZ[]_abcdefghijklmnopqrstuvwxyz°·–àâçéèêëîïôùûÀÂÇÉÈÊÎÔÛ"
+  - file: fonts/DejaVuSans-Bold.ttf
+    id: f_bold
+    size: 10
+    glyphs: *glyphs
+  - file: fonts/DejaVuSans-Bold.ttf
+    id: f_big
     size: 16
-  - file: "gfonts://Material+Symbols+Outlined"
-    id: icon50
-    size: 50
-    glyphs: ["\U0000ef55", "\U0000f16d"]
+    glyphs: " ACEFHLMRTUÊ"
+  # Material Icons : flamme, thermostat, alerte
+  - file: fonts/MaterialIcons-Regular.ttf
+    id: f_icon
+    size: 16
+    glyphs: ["\U0000ef55", "\U0000f076", "\U0000e002"]
+  - file: fonts/MaterialIcons-Regular.ttf
+    id: f_icon_s
+    size: 10
+    glyphs: ["\U0000ef55"]
 
+# Pages : tourner le bouton pour changer de page, appuyer pour agir.
+# Les données des pièces viennent de Home Assistant (homeassistant/packages/chauffage.yaml).
+# Sans HA, seule la page Accueil et la page Système restent utiles.
 display:
   - platform: ssd1306_i2c
-    id: mydisplay
+    id: screen
     model: "SH1106 128x64"
+    address: 0x3C
+    contrast: 50%
+    update_interval: never
     lambda: |-
-      if (id(boiler_relay).state) {
-        it.print(0, 0, id(icon50), "\U0000ef55");
-        it.print(50, 20, id(roboto), "chauffe");
-      } else {
-        it.print(0, 0, id(icon50), "\U0000f16d");
-        it.print(50, 20, id(roboto), "arret");
+      const int page = id(ui_page);
+      const bool api_ok = api::global_api_server->is_connected();
+      const bool wifi_ok = wifi::global_wifi_component->is_connected();
+      const bool heating = id(boiler_relay).state;
+      static const char *const TITLES[] = {"", "Pièces", "", "Forçage", "Système"};
+
+      // Indicateur de page : 5 points en haut à droite
+      for (int i = 0; i < 5; i++) {
+        if (i == page) it.filled_rectangle(106 + 5 * i, 2, 3, 3);
+        else it.draw_pixel_at(107 + 5 * i, 3);
       }
+
+      // Pièces, depuis « nom|température|consigne|état;… »
+      struct Room { std::string name; float t; float c; char e; };
+      std::vector<Room> rooms;
+      {
+        const std::string &s = id(ha_pieces).state;
+        size_t start = 0;
+        while (start < s.size()) {
+          size_t end = s.find(';', start);
+          if (end == std::string::npos) end = s.size();
+          const std::string item = s.substr(start, end - start);
+          start = end + 1;
+          const size_t p1 = item.find('|');
+          if (p1 == std::string::npos) continue;
+          const size_t p2 = item.find('|', p1 + 1);
+          if (p2 == std::string::npos) continue;
+          const size_t p3 = item.find('|', p2 + 1);
+          if (p3 == std::string::npos) continue;
+          const std::string ts = item.substr(p1 + 1, p2 - p1 - 1);
+          const std::string cs = item.substr(p2 + 1, p3 - p2 - 1);
+          rooms.push_back(Room{item.substr(0, p1),
+                               ts.empty() ? NAN : (float) atof(ts.c_str()),
+                               cs.empty() ? NAN : (float) atof(cs.c_str()),
+                               p3 + 1 < item.size() ? item[p3 + 1] : 'O'});
+        }
+      }
+
+      if (page == 0) {
+        // ---- Accueil ----
+        if (id(watchdog_tripped)) {
+          it.print(0, 0, id(f_icon), "\U0000e002");
+          it.print(20, 0, id(f_big), "ALARME");
+          it.print(0, 20, id(f_bold), "Watchdog déclenché");
+          it.print(0, 32, id(f_small), "Plus de confirmation");
+          it.printf(0, 42, id(f_small), "de HA depuis %d min :", ${watchdog_timeout_min});
+          it.print(0, 52, id(f_small), "chaudière coupée.");
+          return;
+        }
+        it.print(0, 0, id(f_icon), heating ? "\U0000ef55" : "\U0000f076");
+        it.print(20, 0, id(f_big), heating ? "CHAUFFE" : "ARRÊT");
+
+        if (!api_ok) {
+          it.print(0, 20, id(f_bold), "HA déconnecté");
+          it.print(0, 32, id(f_small), wifi_ok ? "Wi-Fi connecté" : "Wi-Fi perdu");
+          if (heating) {
+            const uint32_t elapsed = (millis() - id(last_demand_ms)) / 60000UL;
+            const int left = ${watchdog_timeout_min} - (int) elapsed;
+            it.printf(0, 42, id(f_small), "Coupure dans %d min", left > 0 ? left : 0);
+          } else {
+            it.print(0, 42, id(f_small), "Chaudière à l'arrêt");
+          }
+          it.print(0, 52, id(f_small), "Pièces : voir HA");
+          return;
+        }
+
+        // Origine de la demande
+        const std::string &r = id(ha_raison).state;
+        std::string why;
+        if (r.find("vtherm") != std::string::npos) why += "VTherm";
+        if (r.find("piece_froide") != std::string::npos) why += why.empty() ? "pièce froide" : " + froide";
+        if (r.find("manuel") != std::string::npos) why += why.empty() ? "forçage" : " + forçage";
+        if (why.empty()) it.print(0, 20, id(f_small), "Aucune demande");
+        else it.printf(0, 20, id(f_small), "Demande : %s", why.c_str());
+
+        const float n = id(ha_nb_pieces).state;
+        if (std::isnan(n)) it.print(0, 32, id(f_small), "Pièces : --");
+        else it.printf(0, 32, id(f_small), "Pièces : %.0f", n);
+        const float pw = id(ha_puissance).state, th = id(ha_seuil).state;
+        if (!std::isnan(pw) && !std::isnan(th))
+          it.printf(127, 32, id(f_small), TextAlign::TOP_RIGHT, "Puiss. %.0f/%.0f", pw, th);
+
+        const float m = id(ha_t_moy).state;
+        if (std::isnan(m)) it.print(0, 42, id(f_small), "Moy. --");
+        else it.printf(0, 42, id(f_small), "Moy. %.1f°", m);
+        const float hc = id(ha_temps_chauffe).state;
+        if (!std::isnan(hc)) {
+          const int mins = (int) lroundf(hc * 60);
+          it.printf(127, 42, id(f_small), TextAlign::TOP_RIGHT, "auj. %dh%02d", mins / 60, mins % 60);
+        }
+
+        // Pièce la plus loin sous sa consigne
+        const Room *cold = nullptr;
+        for (const auto &rm : rooms)
+          if (rm.e != 'O' && !std::isnan(rm.t) && !std::isnan(rm.c) && rm.c > rm.t
+              && (cold == nullptr || rm.c - rm.t > cold->c - cold->t))
+            cold = &rm;
+        if (cold != nullptr)
+          it.printf(0, 52, id(f_small), "Froide : %s -%.1f°", cold->name.c_str(), cold->c - cold->t);
+        else if (!rooms.empty())
+          it.print(0, 52, id(f_small), "Pièces à consigne");
+
+      } else if (page == 1) {
+        // ---- Pièces : température / consigne, flamme = en chauffe ----
+        it.print(0, 0, id(f_bold), TITLES[page]);
+        if (!api_ok) it.print(42, 0, id(f_small), "(HA ?)");
+        if (rooms.empty()) {
+          it.print(0, 24, id(f_small), "Aucune donnée de HA");
+          return;
+        }
+        const int pages = (rooms.size() + 4) / 5;
+        const int first = (id(ui_scroll) % pages) * 5;
+        if (pages > 1) it.printf(70, 0, id(f_small), "%d/%d", first / 5 + 1, pages);
+        for (int i = 0; i < 5 && first + i < (int) rooms.size(); i++) {
+          const Room &rm = rooms[first + i];
+          const int y = 12 + 10 * i;
+          it.print(0, y, id(f_small), rm.name.c_str());
+          if (rm.e == 'O') {
+            it.print(116, y, id(f_small), TextAlign::TOP_RIGHT, "arrêt");
+          } else {
+            char buf[16];
+            if (std::isnan(rm.t)) snprintf(buf, sizeof(buf), "--/%.1f", rm.c);
+            else snprintf(buf, sizeof(buf), "%.1f/%.1f", rm.t, rm.c);
+            it.print(116, y, id(f_small), TextAlign::TOP_RIGHT, buf);
+          }
+          if (rm.e == 'C') it.print(118, y, id(f_icon_s), "\U0000ef55");
+        }
+
+      } else if (page == 2) {
+        // ---- Historique 24 h : température moyenne, temps de chauffe en barres ----
+        const auto &t = id(hist_temp);
+        const auto &h = id(hist_heat);
+        int lo = INT16_MAX, hi = INT16_MIN;
+        for (int16_t v : t)
+          if (v != INT16_MIN) { lo = std::min(lo, (int) v); hi = std::max(hi, (int) v); }
+        if (lo > hi) {
+          it.print(0, 0, id(f_bold), "24 h");
+          it.print(0, 24, id(f_small), "Historique en cours :");
+          it.print(0, 34, id(f_small), "un point toutes les 11 min");
+          return;
+        }
+        it.print(0, 0, id(f_bold), "24 h");
+        it.printf(28, 0, id(f_small), "%.1f – %.1f°", lo / 10.0f, hi / 10.0f);
+        if (hi - lo < 10) { const int mid = (hi + lo) / 2; lo = mid - 5; hi = mid + 5; }
+        // Courbe entre y = 13 et y = 46
+        int px = -1, py = 0;
+        for (int x = 0; x < 128; x++) {
+          if (t[x] == INT16_MIN) { px = -1; continue; }
+          const int y = 46 - (t[x] - lo) * 33 / (hi - lo);
+          if (px >= 0) it.line(px, py, x, y);
+          else it.draw_pixel_at(x, y);
+          px = x; py = y;
+        }
+        // Barres de chauffe entre y = 51 et y = 63
+        it.horizontal_line(0, 49, 128);
+        for (int x = 0; x < 128; x++) {
+          if (h[x] == 0) continue;
+          const int bh = std::max(1, h[x] * 13 / 100);
+          it.vertical_line(x, 64 - bh, bh);
+        }
+
+      } else if (page == 3) {
+        // ---- Forçage manuel (input_boolean de HA, arrêt seul après 1 h) ----
+        it.print(0, 0, id(f_bold), TITLES[page]);
+        if (!api_ok) {
+          it.print(0, 24, id(f_bold), "HA indisponible");
+          it.print(0, 36, id(f_small), "Forçage impossible.");
+          return;
+        }
+        if (id(ha_forcage).state) {
+          it.print(0, 18, id(f_bold), "Forçage actif");
+          it.print(0, 30, id(f_small), "Arrêt automatique");
+          it.print(0, 40, id(f_small), "au bout d'une heure.");
+          it.print(0, 54, id(f_bold), "Appui : arrêter");
+        } else {
+          it.print(0, 18, id(f_bold), "Forcer la chauffe");
+          it.print(0, 30, id(f_small), "pendant 1 h, même sans");
+          it.print(0, 40, id(f_small), "demande des pièces.");
+          it.print(0, 54, id(f_bold), "Appui : activer");
+        }
+
+      } else {
+        // ---- Système : ce que l'ESP sait sans HA ----
+        it.print(0, 0, id(f_bold), TITLES[page]);
+        it.print(0, 12, id(f_small), "Wi-Fi");
+        if (wifi_ok && !std::isnan(id(wifi_rssi).state))
+          it.printf(127, 12, id(f_small), TextAlign::TOP_RIGHT, "%.0f dBm", id(wifi_rssi).state);
+        else
+          it.print(127, 12, id(f_small), TextAlign::TOP_RIGHT, "perdu");
+        it.print(0, 22, id(f_small), "Home Assistant");
+        it.print(127, 22, id(f_small), TextAlign::TOP_RIGHT, api_ok ? "connecté" : "déconnecté");
+        it.print(0, 32, id(f_small), "Watchdog");
+        if (id(watchdog_tripped))
+          it.print(127, 32, id(f_small), TextAlign::TOP_RIGHT, "déclenché");
+        else if (heating)
+          it.printf(127, 32, id(f_small), TextAlign::TOP_RIGHT, "OK, %u min",
+                    (unsigned) ((millis() - id(last_demand_ms)) / 60000UL));
+        else
+          it.print(127, 32, id(f_small), TextAlign::TOP_RIGHT, "inactif");
+        const uint32_t up = std::isnan(id(uptime_s).state) ? 0 : (uint32_t) id(uptime_s).state;
+        it.print(0, 42, id(f_small), "Uptime");
+        it.printf(127, 42, id(f_small), TextAlign::TOP_RIGHT, "%uj %02uh", (unsigned) (up / 86400), (unsigned) (up % 86400 / 3600));
+        it.print(0, 52, id(f_small), "v${version}");
+        it.print(127, 52, id(f_small), TextAlign::TOP_RIGHT, id(wifi_ip).state.c_str());
+      }
+
+sensor:
+  - platform: uptime
+    id: uptime_s
+    name: "Uptime"
+    entity_category: diagnostic
+  - platform: wifi_signal
+    id: wifi_rssi
+    name: "Signal Wi-Fi"
+    entity_category: diagnostic
+
+  # Bouton rotatif (module KY-040 ou équivalent) : CLK = GPIO32, DT = GPIO33.
+  # Le « + » du module reste libre : les résistances de tirage internes suffisent.
+  # Si le sens est inversé, échanger les deux broches ici.
+  - platform: rotary_encoder
+    id: knob
+    internal: true
+    pin_a:
+      number: GPIO32
+      mode: INPUT_PULLUP
+    pin_b:
+      number: GPIO33
+      mode: INPUT_PULLUP
+    resolution: 1
+    on_clockwise:
+      - script.execute:
+          id: ui_input
+          sens: 1
+    on_anticlockwise:
+      - script.execute:
+          id: ui_input
+          sens: -1
+
+  # Données de Home Assistant pour l'écran (non republiées dans HA)
+  - platform: homeassistant
+    id: ha_t_moy
+    internal: true
+    entity_id: sensor.chauffage_temperature_moyenne
+  - platform: homeassistant
+    id: ha_nb_pieces
+    internal: true
+    entity_id: sensor.chauffage_pieces_en_demande
+  - platform: homeassistant
+    id: ha_puissance
+    internal: true
+    entity_id: sensor.total_power_active_for_boiler
+  - platform: homeassistant
+    id: ha_seuil
+    internal: true
+    entity_id: number.boiler_power_activation_threshold
+  - platform: homeassistant
+    id: ha_temps_chauffe
+    internal: true
+    entity_id: sensor.chaudiere_temps_de_chauffe_aujourd_hui
+
+binary_sensor:
+  # Appui sur le bouton rotatif (SW), GPIO14 vers GND.
+  # Sur la page Forçage, écran allumé, l'appui bascule le forçage manuel dans HA.
+  # Il faut autoriser l'appareil à « effectuer des actions Home Assistant »
+  # dans les options de l'intégration ESPHome.
+  - platform: gpio
+    id: knob_button
+    internal: true
+    pin:
+      number: GPIO14
+      mode: INPUT_PULLUP
+      inverted: true
+    filters:
+      - delayed_on: 30ms
+    on_press:
+      - if:
+          condition:
+            lambda: return id(ui_on) && id(ui_page) == 3;
+          then:
+            - if:
+                condition: api.connected
+                then:
+                  - homeassistant.action:
+                      action: input_boolean.toggle
+                      data:
+                        entity_id: input_boolean.chauffage_forcage_manuel
+      - script.execute:
+          id: ui_input
+          sens: 0
+
+  - platform: homeassistant
+    id: ha_forcage
+    internal: true
+    entity_id: input_boolean.chauffage_forcage_manuel
+
+text_sensor:
+  - platform: homeassistant
+    id: ha_raison
+    internal: true
+    entity_id: binary_sensor.chauffage_besoin_chaudiere
+    attribute: raison
+  - platform: homeassistant
+    id: ha_pieces
+    internal: true
+    entity_id: sensor.chauffage_pieces_ecran
+  - platform: wifi_info
+    ip_address:
+      id: wifi_ip
+      name: "Adresse IP"
+      entity_category: diagnostic
+

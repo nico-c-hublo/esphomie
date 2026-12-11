@@ -79,6 +79,39 @@ Au démarrage, les trois LEDs s'allument pendant 3 s pour vérifier qu'elles fon
 - Les têtes mesurent la température près du radiateur, donc trop haut : relevé du 7 déc., 19,5 °C sur la tête d'Aliénor pour 18,1 °C dans la pièce. C'est ce que corrige l'auto-régulation de VTherm avec le thermomètre de la pièce.
 - Les thermomètres SNZB-02/02P ne publient que quand la température change, avec un rapport de base environ toutes les heures. VTherm garde la dernière valeur connue.
 
+**Le décalage des têtes ne se corrige pas par un offset.** Mesure sur 14 jours (du 25 nov. au 9 déc. 2026, moyennes horaires), en comparant la tête d'Aliénor à la sonde SNZB-02P de la pièce :
+
+| | Écart tête − pièce |
+|---|---|
+| Moyenne | +1,2 °C |
+| Écart-type d'une heure à l'autre | 1,1 °C |
+| Extrêmes | −3,2 °C à +7,9 °C |
+| Moyenne d'un jour à l'autre | de +0,2 à +1,2 °C |
+| Selon la demande de la vanne | +2,8 °C vanne fermée, +1,1 °C à 1–30 %, +2,6 °C à 30–60 %, −1,1 °C au-delà de 60 % |
+
+L'écart dépend de l'état du radiateur, de l'heure et du jour. Un offset fixe (`local_temperature_calibration`) ne corrige que la moyenne. Il resterait plus de 1 °C d'erreur une heure sur trois, pour une régulation qui vise ±0,3 °C. **Une tête calibrée ne remplace donc pas une sonde de pièce.** Elle peut seulement servir de solution provisoire pour une pièce sans sonde.
+
+La tête de Louison montre un écart du même ordre, en moyenne +2,1 °C. Ce chiffre reste indicatif, car on ne sait pas où est réellement la sonde de Louison.
+
+**À faire avant de configurer VTherm** (état au 9 déc. 2026) :
+
+1. **Reconnecter les sondes muettes**, probablement perdues après un déplacement :
+   - `temperature_parents` (SNZB-02P), muette depuis le 21 nov. ;
+   - `temperature_etage1_palier` (SNZB-02), muette depuis le 28 nov. ;
+   - `0x00124b00251320bd` (SNZB-02, sans nom), muette depuis le 27 nov.
+
+   Commencer par un appui court sur le bouton, ou retirer la pile puis la remettre. Si la sonde ne revient pas, la réappairer avec « Permit join » et un appui long de 5 s : l'adresse IEEE ne change pas, donc le nom est conservé.
+2. **Identifier chaque sonde physiquement** : souffler dessus ou la tenir en main, puis regarder laquelle réagit dans zigbee2mqtt. L'humidité fait un bond de 10 à 20 % en quelques secondes. Ensuite :
+   - renommer la sonde si son nom ne correspond pas à la pièce, en cochant « mettre à jour l'identifiant de l'entité HA » ;
+   - coller une étiquette sur le boîtier, avec le nom et la fin de l'adresse IEEE ;
+   - vérifier en particulier `temperature_louison`, dont l'emplacement est inconnu.
+
+   La SNZB-02 sans nom pourrait servir de sonde pour le salon / l'entrée / la cuisine, qui n'en a pas.
+3. **Changer les piles des têtes** :
+   - à 0,5 % : `radiateur_parents_nico` (muette depuis le 19 nov.), `radiateur_parents_caro` et `radiateur_entree` ;
+   - à 25 % : `radiateur_louison`.
+4. **Vérifier dans les journaux de zigbee2mqtt** que chaque sonde et chaque tête publie à nouveau.
+
 ### 3. Versatile Thermostat
 
 Installer via HACS **Versatile Thermostat** et la carte **versatile-thermostat-ui-card**.
@@ -112,11 +145,20 @@ Installer via HACS **Versatile Thermostat** et la carte **versatile-thermostat-u
   | Aliénor, Louison | 1 chacune |
 
   Avec un seuil de 3, le salon allume seul la chaudière, les parents avec un enfant aussi, mais une chambre d'enfant seule non ;
+- **fenêtre** : la détection automatique pour l'instant. Plus tard, le ou les détecteurs d'ouverture de la pièce (voir « Détection de fenêtre » plus bas) ;
 - utiliser la configuration centrale pour les presets.
 
 > **v12.0** : la fonction « Follow underlying temp change » a été retirée du cœur. Une consigne réglée à la main sur une tête n'est plus reprise par VTherm, qui réapplique la sienne. Pour retrouver ce comportement, installer le plugin [VTherm Follow device changes](https://www.versatile-thermostat.org/fr/plugins/#jmcollin78/vtherm_follow_device_changes).
 
 Entités utiles pour le suivi : `binary_sensor.central_configuration_central_boiler`, `sensor.nb_device_active_for_boiler` et `sensor.total_power_active_for_boiler`.
+
+**Détection de fenêtre ouverte : ne pas compter sur les têtes.** Les Spirit ne publient aucun état « fenêtre ouverte » dans zigbee2mqtt.
+
+Essai du 9 décembre 2026 : la fenêtre du palier de l'étage 1 a été ouverte vers 13:00, puis l'étage suivi pendant 10 minutes. Les deux têtes ont vu la température baisser de 0,5 °C. Elles ont réagi en **ouvrant davantage** leur vanne au lieu de la fermer : la demande de `radiateur_etage1_fenetre` est passée de 20 à 27 %, celle de `radiateur_etage1_escalier` est restée à 36 %. Leur sonde, collée au radiateur chaud, voit trop peu le courant d'air.
+
+**Étape VTherm : brancher la détection de fenêtre.** C'est VTherm qui gère les fenêtres : quand une fenêtre s'ouvre, il coupe le chauffage de la pièce. Il y a deux façons de faire :
+- **La détection automatique** de VTherm, **en attendant les détecteurs**. Elle surveille la vitesse de baisse de la température mesurée par la sonde de la pièce. Elle ne fonctionne que si la sonde publie assez souvent, et elle réagit en plusieurs minutes. À activer dans chaque VTherm.
+- **Les détecteurs d'ouverture**, la solution cible. La plupart des fenêtres en sont équipées, mais ces détecteurs n'ont sans doute jamais été associés au nouveau réseau Zigbee : au 9 décembre 2026, ils n'apparaissent ni dans zigbee2mqtt ni dans HA. Voir « Évolutions possibles ».
 
 ### 4. Pilotage économe (package HA)
 
@@ -159,6 +201,15 @@ Installer un planificateur, par exemple **Smart Heating Schedule** (dépôt HACS
 - **Pièce seule mal chauffée** : c'est le prix des seuils pondérés. Le filet « pièce froide » et l'alerte le compensent. Si une pièce déclenche souvent le forçage, augmenter sa puissance dans VTherm.
 
 ## Évolutions possibles
+
+- **Détecteurs d'ouverture des fenêtres** : la plupart des fenêtres en ont un, mais ils n'ont sans doute jamais été associés au nouveau réseau Zigbee. Pour les utiliser :
+  1. les réappairer dans zigbee2mqtt : « Permit join », puis le bouton ou la procédure de réinitialisation propre à chaque modèle ;
+  2. les nommer par pièce et par fenêtre ;
+  3. faire un groupe de capteurs binaires par pièce si elle a plusieurs fenêtres ;
+  4. renseigner ce groupe dans chaque VTherm, avec un délai d'environ 30 s et l'action hors-gel ;
+  5. désactiver alors la détection automatique.
+
+  La détection devient immédiate et fiable, au lieu de prendre plusieurs minutes.
 
 - **Secours local** : ajouter une sonde DS18B20 sur l'ESP et un `climate: thermostat` ESPHome hors-gel à environ 12 °C, actif seulement quand l'API HA est déconnectée.
 - **Interface locale** : l'écran SH1106 affiche l'état. L'encodeur rotatif et le menu de l'ancienne version (encore dans l'historique git) pourraient servir à un boost manuel.

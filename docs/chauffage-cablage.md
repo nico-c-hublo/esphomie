@@ -144,7 +144,7 @@ Firmware 0.3.0, ESPHome 2026.11.2. Les commandes ont été envoyées depuis un M
 | Écran I²C | ✅ Détecté à l'adresse `0x3C` |
 | Wi-Fi | Signal de −57 dB sur table |
 | Coupure du Wi-Fi | Non testé |
-| Durée (une nuit) | À faire, une fois le package HA installé |
+| Durée (nuit du 8 au 9 déc.) | ✅ Package HA installé, demande simulée par `input_boolean.vtherm_demande_chaudiere`. Relais fermé sans interruption de 23:56 à 09:42 (9 h 45) : les confirmations toutes les 5 min ont empêché le watchdog de se déclencher. Aucune perte de connexion avec HA. Compteur de temps de chauffe juste, et remis à zéro à minuit. |
 
 ### Dépannage
 

@@ -10,7 +10,7 @@ This is an attemps to create a DIY alarm panel to control Home assistant Alarmo 
 
 ### Project Climate (boiler interface)
 
-`climate.yaml`: an ESP32 + relay replacing the boiler's room-thermostat dry contact. Heating is regulated in Home Assistant (Versatile Thermostat + Zigbee TRVs); the ESP exposes a "heating demand" switch with a watchdog that turns the boiler off when Home Assistant stops confirming the demand. See [docs/chauffage.md](docs/chauffage.md).
+`climate.yaml`: an ESP32 + relay replacing the boiler's room-thermostat dry contact. Heating is regulated in Home Assistant (Versatile Thermostat + Zigbee TRVs); the ESP exposes a "heating demand" switch with a watchdog that turns the boiler off when Home Assistant stops confirming the demand. See [docs/chauffage.md](docs/chauffage.md). Local interface: a 3-LED traffic-light module for permanent status, plus an on-demand SH1106 OLED screen driven by a rotary encoder (rooms, 24 h history, manual boost; off after 30 s to avoid burn-in). A printable two-compartment enclosure (230 V / low voltage) is in `hardware/boitier_chaudiere.scad`, see [docs/boitier.md](docs/boitier.md).
 
 ## Getting Started
 

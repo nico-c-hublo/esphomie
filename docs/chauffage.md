@@ -53,24 +53,37 @@
    climate_fallback_password: "<mot de passe du point d'accès de secours>"
    ```
    L'ancienne version réutilisait la clé `alarm_panel_encrypt_key`. Chaque appareil doit avoir sa propre clé.
-2. Câblage : voir **[chauffage-cablage.md](chauffage-cablage.md)**, avec le schéma, les essais sur table et le dépannage. Le module relais 2 canaux est utilisé avec le cavalier JD-VCC retiré. Côté chaudière, utiliser le contact **NO** (normalement ouvert) du relais sur le bornier « thermostat d'ambiance ». Si l'ESP est hors tension, la chaudière ne reçoit alors pas de demande. Vérifier que le relais supporte la tension du bornier : souvent basse tension, mais parfois 230 V.
-3. Flasher : `esphome run climate.yaml`. Ce fichier est validé et compile avec ESPHome 2026.11.2.
+2. Câblage : voir **[chauffage-cablage.md](chauffage-cablage.md)**, avec le schéma, les essais sur table et le dépannage. Boîtier à imprimer : **[boitier.md](boitier.md)**. Le module relais 2 canaux est utilisé avec le cavalier JD-VCC retiré. Côté chaudière, utiliser le contact **NO** (normalement ouvert) du relais sur le bornier « thermostat d'ambiance ». Si l'ESP est hors tension, la chaudière ne reçoit alors pas de demande. Vérifier que le relais supporte la tension du bornier : souvent basse tension, mais parfois 230 V.
+3. Flasher : `esphome run climate.yaml`. La version 0.4.0 compilait avec ESPHome 2026.11.2. **La 0.5.0, celle de l'écran, n'a pas encore été compilée** : la valider avec `esphome config climate.yaml` puis `esphome compile climate.yaml`.
 4. Dans HA, l'appareil « Chaudière » expose `switch.chaudiere_demande_de_chauffe` : c'est l'identifiant attendu, à vérifier après l'adoption de l'appareil.
+5. Pour la page « Forçage » de l'écran : dans HA, *Paramètres → Appareils et services → ESPHome → Chaudière → Configurer*, cocher **« Autoriser l'appareil à effectuer des actions Home Assistant »**. Sans cela, l'appui sur le bouton ne fait rien.
 
 Comportement :
 - Le relais est toujours ouvert au démarrage (`restore_mode: ALWAYS_OFF`).
 - Chaque `switch.turn_on` reçu repousse le délai du watchdog, même si le relais est déjà fermé.
 - Sans nouveau `turn_on` pendant **15 min** (`watchdog_timeout_min`), le relais s'ouvre.
 
-LEDs d'état (GPIO25 rouge, GPIO26 orange, GPIO27 verte, chacune avec une résistance de 220–330 Ω vers GND) :
+LEDs d'état : un module « feu tricolore » à 3 LEDs, résistances intégrées (GPIO25 rouge, GPIO26 jaune, GPIO27 verte, masse commune) :
 
 | LED | Fixe | Clignote |
 |---|---|---|
 | 🔴 Rouge | Watchdog déclenché : HA n'a plus confirmé la demande. S'éteint à la prochaine commande de HA. | Vite : Wi-Fi perdu |
-| 🟠 Orange | Relais fermé : demande de chauffe en cours | – |
+| 🟡 Jaune | Relais fermé : demande de chauffe en cours | – |
 | 🟢 Verte | Connecté à Home Assistant | Lentement : Wi-Fi OK, HA non connecté |
 
 Au démarrage, les trois LEDs s'allument pendant 3 s pour vérifier qu'elles fonctionnent.
+
+**Écran et bouton rotatif** (0.5.0). Les LEDs restent le voyant permanent. L'écran OLED est **éteint par défaut** : on le rallume en tournant ou en appuyant sur le bouton, et il s'éteint après 30 s sans action (`screen_timeout_s`). Le premier geste ne fait que rallumer l'écran. Ensuite, tourner le bouton change de page :
+
+| Page | Contenu | Appui |
+|---|---|---|
+| Accueil | Chauffe ou arrêt, origine de la demande (VTherm, pièce froide, forçage), nombre de pièces en demande, puissance demandée / seuil, température moyenne, temps de chauffe du jour, pièce la plus froide par rapport à sa consigne. Si le watchdog s'est déclenché, l'alarme à la place. Si HA est déconnecté, ce que l'ESP sait seul : Wi-Fi, minutes avant la coupure de sécurité. | – |
+| Pièces | Température / consigne de chaque pièce reliée à la chaudière, flamme si elle chauffe, « arrêt » si sa VTherm est arrêtée. Lucas n'y est pas : son radiateur électrique n'est pas relié à la chaudière. | Page suivante de la liste, au-delà de 5 pièces |
+| Historique | Courbe de la température moyenne sur 24 h, avec le temps de chauffe en barres dessous. Gardée en mémoire seulement : elle repart de zéro au redémarrage de l'ESP. | – |
+| Forçage | État du forçage manuel | Active ou arrête `input_boolean.chauffage_forcage_manuel` (arrêt seul après 1 h). Passe par HA : impossible si HA est déconnecté. |
+| Système | Signal Wi-Fi, connexion HA, watchdog (minutes depuis la dernière confirmation), uptime, version, adresse IP | – |
+
+Sur les pages autres que Pièces et Forçage, l'appui ramène à l'Accueil. Les données des pièces viennent des sensors du package HA (voir § 4).
 
 ### 2. Zigbee
 
@@ -188,6 +201,9 @@ Fonctionnement :
 - `binary_sensor.chauffage_besoin_chaudiere` : la décision finale (VTherm **ou** pièce froide **ou** forçage manuel). Son attribut `raison` en donne l'origine.
 - L'automatisation « Chauffage : pilotage chaudière » applique cette décision à `switch.chaudiere_demande_de_chauffe`. Elle respecte une durée minimale d'arrêt et envoie un keep-alive toutes les 5 min pour le watchdog de l'ESP.
 - `sensor.chaudiere_temps_de_chauffe_aujourd_hui` : le temps de chauffe par jour, l'indicateur pour mesurer les économies.
+- `sensor.chauffage_temperature_moyenne` : la moyenne simple des températures des pièces reliées à la chaudière.
+- `sensor.chauffage_pieces_en_demande` : le nombre de pièces dont la VTherm chauffe. À ne pas confondre avec `sensor.nb_device_active_for_boiler`, qui compte les têtes (l'étage 1 en a deux).
+- `sensor.chauffage_pieces_ecran` : un résumé compact des pièces (`nom|température|consigne|état;…`) pour l'écran de l'ESP. Il ne sert qu'à lui et peut être exclu du recorder.
 
 ### 5. Planning
 
@@ -212,7 +228,7 @@ Installer un planificateur, par exemple **Smart Heating Schedule** (dépôt HACS
   La détection devient immédiate et fiable, au lieu de prendre plusieurs minutes.
 
 - **Secours local** : ajouter une sonde DS18B20 sur l'ESP et un `climate: thermostat` ESPHome hors-gel à environ 12 °C, actif seulement quand l'API HA est déconnectée.
-- **Interface locale** : l'écran SH1106 affiche l'état. L'encodeur rotatif et le menu de l'ancienne version (encore dans l'historique git) pourraient servir à un boost manuel.
+- **Forçage local sans HA** : l'écran ne peut forcer la chaudière qu'à travers HA. Un forçage local, utilisable quand HA est en panne, contournerait le watchdog : il faudrait au minimum le limiter à 30 min.
 
 ## Sources
 

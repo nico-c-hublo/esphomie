@@ -8,9 +8,13 @@ Complète [chauffage.md](chauffage.md), § « 1. ESP32 ». Rédigé le 8 décemb
 |---|---|---|
 | ESP32 | AZ-Delivery DevKit v4 (ESP32-WROOM-32) | `board: az-delivery-devkit-v4` |
 | Module relais | Yizhet 2 canaux 5 V avec optocoupleurs : relais Songle SRD-05VDC-SL-C, cavalier JD-VCC, **déclenchement au niveau bas** | Contact sec vers la chaudière. Seul le canal 1 sert. |
-| Écran | OLED SH1106 128×64 I²C | État chauffe / arrêt |
-| LEDs | Rouge, orange, verte + 3 résistances de 220 à 330 Ω | État (voir chauffage.md) |
+| LEDs | Module « feu tricolore » : LEDs rouge, jaune et verte sur une carte, résistances intégrées, broches `R`, `Y`, `G`, `GND` | État permanent (voir chauffage.md) |
+| Écran | OLED SH1106 1,3" 128 × 64, I²C, adresse `0x3C` | Détail à la demande, éteint par défaut |
+| Bouton rotatif | Module KY-040 (encodeur EC11 avec poussoir) | Réveille l'écran, change de page, forçage |
 | Alimentation | Chargeur USB 5 V, 1 A minimum | Alimente l'ESP32, et la bobine du relais par la broche 5V de la carte |
+| Boîtier | Imprimé, deux compartiments 230 V / basse tension | Voir [boitier.md](boitier.md) |
+
+L'écran OLED SH1106, retiré en 0.4.0, revient en 0.5.0 avec un bouton rotatif, **en plus** des LEDs : il ne s'allume qu'à la demande, ce qui évite qu'il marque. Voir [boitier.md](boitier.md).
 
 Consommation : environ 70 mA pour la bobine du relais, plus 80 à 250 mA pour l'ESP32 selon le Wi-Fi.
 
@@ -37,32 +41,42 @@ Le relais colle quand `IN1` est à 0 V, et il est relâché quand `IN1` est au m
                      ESP32 DevKit v4                      Module relais (cavalier JD-VCC retiré)
                    ┌──────────────────┐
    USB 5 V ───────►│ USB              │                 Connecteur d'entrée
-                   │              3V3 ├──────┬─────────► VCC
-                   │           GPIO17 ├──────┼─────────► IN1
-                   │                  │      │           IN2   (non câblée : relais 2 au repos)
-                   │                  │      │           GND   (non câblée : même masse que ci-dessous)
-                   │                  │      │
-                   │                  │      │          Connecteur d'alimentation
-                   │               5V ├──────┼─────────► JD-VCC
-                   │                  │      │           VCC   (ne rien brancher)
-                   │              GND ├──┬───┼─────────► GND
-                   │                  │  │   │
-                   │           GPIO21 ├──┼───┼──► SDA ┐
-                   │           GPIO22 ├──┼───┼──► SCL │ OLED SH1106
-                   │                  │  │   └──► VCC │
-                   │                  │  ├──────► GND ┘
+                   │              3V3 ├────────────────► VCC
+                   │           GPIO17 ├────────────────► IN1
+                   │                  │                  IN2   (non câblée : relais 2 au repos)
+                   │                  │                  GND   (non câblée : même masse que ci-dessous)
+                   │                  │
+                   │                  │                 Connecteur d'alimentation
+                   │               5V ├────────────────► JD-VCC
+                   │                  │                  VCC   (ne rien brancher)
+                   │              GND ├──┬─────────────► GND
                    │                  │  │
-                   │           GPIO25 ├──┼── 330 Ω ──►|── 🔴 ──┐
-                   │           GPIO26 ├──┼── 330 Ω ──►|── 🟠 ──┤
-                   │           GPIO27 ├──┼── 330 Ω ──►|── 🟢 ──┤
-                   └──────────────────┘  └──────────────────────┘ GND
+                   │                  │  │              Module feu tricolore
+                   │           GPIO25 ├──┼─────────────► R   🔴
+                   │           GPIO26 ├──┼─────────────► Y   🟡
+                   │           GPIO27 ├──┼─────────────► G   🟢
+                   │                  │  └─────────────► GND
+                   │                  │
+                   │                  │                 Écran SH1106 (I²C)
+                   │              3V3 ├────────────────► VCC
+                   │              GND ├────────────────► GND
+                   │           GPIO22 ├────────────────► SCL
+                   │           GPIO21 ├────────────────► SDA
+                   │                  │
+                   │                  │                 Bouton rotatif KY-040
+                   │                  │                  +     (ne rien brancher)
+                   │              GND ├────────────────► GND
+                   │           GPIO32 ├────────────────► CLK
+                   │           GPIO33 ├────────────────► DT
+                   │           GPIO14 ├────────────────► SW
+                   └──────────────────┘
 
                                           Bornier de puissance K1 :  NO ── vers la chaudière
                                                                      COM ── vers la chaudière
                                                                      NC   (non utilisé)
 ```
 
-Pour chaque LED, la patte longue (anode) va du côté de la résistance et la patte courte (cathode) va à GND.
+Le module feu tricolore a ses résistances sur la carte : on le relie directement aux GPIO. Elles sont prévues pour 5 V, donc en 3,3 V les LEDs éclairent un peu moins fort, ce qui suffit en intérieur.
 
 ### Tableau des connexions
 
@@ -72,11 +86,20 @@ Pour chaque LED, la patte longue (anode) va du côté de la résistance et la pa
 | `GPIO17` | Relais : `IN1` | Niveau bas = relais collé (`inverted: true`) |
 | `5V` | Relais : `JD-VCC` | Bobine du relais. Environ 4,7 V sur USB, suffisant (le relais colle dès 3,75 V) |
 | `GND` | Relais : `GND` du connecteur d'alimentation | Masse commune |
-| `3V3` / `GND` | OLED `VCC` / `GND` | |
-| `GPIO21` / `GPIO22` | OLED `SDA` / `SCL` | |
-| `GPIO25` / `26` / `27` | Résistance → LED rouge / orange / verte → `GND` | Environ 5 mA chacune |
+| `GPIO25` / `26` / `27`, `GND` | Module feu tricolore : `R`, `Y`, `G`, `GND` | Quelques mA par LED, limités par les résistances du module |
+| `3V3`, `GND`, `GPIO21`, `GPIO22` | Écran : `VCC`, `GND`, `SDA`, `SCL` | Alimenter l'écran en 3,3 V : ses résistances de tirage ramènent alors SDA et SCL au 3,3 V de l'ESP32 |
+| `GND`, `GPIO32`, `GPIO33`, `GPIO14` | Bouton : `GND`, `CLK`, `DT`, `SW`. Le `+` reste libre | L'encodeur n'est qu'un jeu de contacts vers `GND`. Le `+` du KY-040 n'alimente que les résistances de tirage de sa carte ; les résistances internes de l'ESP32 (`INPUT_PULLUP`) les remplacent. Si le sens de rotation est inversé, échanger `CLK` et `DT` dans `climate.yaml` |
 
 Lire la sérigraphie du module : l'ordre des broches change selon les lots. La broche `VCC` du connecteur d'alimentation est celle du milieu, que le cavalier reliait à `JD-VCC`. Elle reste libre.
+
+**Partage des bornes d'alimentation**, sans soudure sur l'adaptateur à borniers : chaque borne accepte deux fils sertis dans un **embout double** (2 × 0,5 mm²).
+
+| Borne de l'ESP32 | Fils |
+|---|---|
+| `3V3` (une seule) | `VCC` du relais + `VCC` de l'écran : un embout double |
+| `5V` | `JD-VCC` du relais |
+| `GND`, côté cloison | `GND` du relais + `GND` du bouton |
+| `GND`, côté droit (deux bornes) | `GND` du module LEDs, `GND` de l'écran |
 
 ### Repérage sur la carte (DevKit v4, 38 broches)
 
@@ -86,18 +109,18 @@ Carte vue de dessus, antenne en haut, prise USB en bas. Les broches utilisées s
             ┌───── antenne ─────┐
    3V3      │ 1              38 │  GND
      EN     │                   │  GPIO23
-     VP 36  │                   │  GPIO22      → OLED SCL
+     VP 36  │                   │  GPIO22      → écran SCL
      VN 39  │                   │  TX 1
      34     │                   │  RX 3
-     35     │                   │  GPIO21      → OLED SDA
-     32     │                   │  GND    
-     33     │                   │  19
+     35     │                   │  GPIO21      → écran SDA
+ GPIO32     │  → bouton CLK     │  GND    
+ GPIO33     │  → bouton DT      │  19
  GPIO25     │  → LED rouge      │  18
- GPIO26     │  → LED orange     │  5
+ GPIO26     │  → LED jaune      │  5
  GPIO27     │  → LED verte      │  GPIO17      → relais IN1
-     14     │                   │  16
+ GPIO14     │  → bouton SW      │  16
      12     │                   │  4
-   GND      │  ← cathodes LEDs  │  0
+   GND      │  ← GND des LEDs   │  0
      13     │                   │  2
      D2     │                   │  15
      D3     │                   │  D1
@@ -106,9 +129,9 @@ Carte vue de dessus, antenne en haut, prise USB en bas. Les broches utilisées s
             └────── USB ────────┘
 ```
 
-GPIO25, 26 et 27 sont côte à côte, avec un GND juste en dessous : c'est pratique pour les LEDs. Les noms sont sérigraphiés sur la carte, et ils font foi si un lot diffère.
+GPIO25, 26 et 27 sont côte à côte, avec un GND juste en dessous : c'est pratique pour les LEDs. Le bouton rotatif prend les broches voisines, GPIO32, 33 et 14, toutes du côté de la cloison. GPIO34 à 39 ont été écartées : elles n'ont pas de résistance de tirage interne. GPIO14 émet quelques impulsions au démarrage, sans effet sur une entrée de bouton. L'écran garde ses broches I²C d'origine, GPIO21 et 22, sur l'autre rangée. Les noms sont sérigraphiés sur la carte, et ils font foi si un lot diffère.
 
-Ce plan a été vérifié le 8 décembre 2026 avec deux sources : le [plan de brochage AZ-Delivery](https://cdn.shopify.com/s/files/1/1509/1638/files/ESP32_devKitCV4_datasheet.pdf) (p. 4) et les tableaux J2/J3 du [guide Espressif ESP32-DevKitC V4](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/user_guide.html). La fiche AZ-Delivery limite le courant à 10 mA par GPIO : c'est largement suffisant pour les LEDs (environ 5 mA) et pour l'entrée de l'optocoupleur (environ 1 mA).
+Ce plan a été vérifié le 8 décembre 2026 avec deux sources : le [plan de brochage AZ-Delivery](https://cdn.shopify.com/s/files/1/1509/1638/files/ESP32_devKitCV4_datasheet.pdf) (p. 4) et les tableaux J2/J3 du [guide Espressif ESP32-DevKitC V4](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/user_guide.html). La fiche AZ-Delivery limite le courant à 10 mA par GPIO : c'est largement suffisant pour les LEDs (quelques mA) et pour l'entrée de l'optocoupleur (environ 1 mA).
 
 ### Pourquoi GPIO17
 
@@ -120,8 +143,8 @@ Ce plan a été vérifié le 8 décembre 2026 avec deux sources : le [plan de br
 
 Le prototype reste sur table, **sans rien brancher sur le bornier de puissance**. On contrôle le contact avec un multimètre en mode continuité entre `COM` et `NO`.
 
-1. **Mise sous tension** : les trois LEDs s'allument 3 s, le relais ne claque pas, et il n'y a pas de continuité entre `COM` et `NO`.
-2. **Commande depuis HA** : allumer `switch.chaudiere_demande_de_chauffe`. Le relais claque, la LED du module et la LED orange s'allument, et le multimètre bipe. L'écran affiche « chauffe ». Éteindre : tout revient au repos.
+1. **Mise sous tension** : les trois LEDs s'allument 3 s, le relais ne claque pas, et il n'y a pas de continuité entre `COM` et `NO`. L'écran affiche la page Accueil, puis s'éteint au bout de 30 s. Tourner le bouton le rallume ; chaque cran suivant change de page, dans les deux sens.
+2. **Commande depuis HA** : allumer `switch.chaudiere_demande_de_chauffe`. Le relais claque, la LED du module relais et la LED jaune s'allument, et le multimètre bipe. Éteindre : tout revient au repos.
 3. **Relâchement franc** : le switch éteint, mesurer la tension entre `IN1` et `VCC`. Elle doit être proche de 0 V, et le relais ne doit pas vibrer.
 4. **Watchdog**, avec un délai réduit à 1 min, puis reflasher avec la valeur normale :
    ```sh
@@ -188,8 +211,8 @@ Le contact `COM`/`NO` du relais va **couper la phase du thermostat d'ambiance, e
 - **Ne pas utiliser de relais statique (SSR) ni de triac.** Ils laissent passer un faible courant même ouverts, ce qui peut suffire à déclencher une demande sur une entrée 230 V.
 - **Le proto sur breadboard ne doit jamais recevoir de 230 V.** Les essais sur table se font au multimètre, comme décrit plus haut.
 - **Pour l'installation définitive :**
-  - Tout mettre dans un **boîtier fermé et isolant**, par exemple une boîte de dérivation ou un petit coffret.
-  - **Séparer physiquement** les fils 230 V, qui ne vont qu'au bornier `COM`/`NO` du relais, de l'ESP32, de l'écran et des LEDs.
+  - Tout mettre dans un **boîtier fermé et isolant** : le boîtier imprimé décrit dans [boitier.md](boitier.md), ou une boîte de dérivation du commerce.
+  - **Séparer physiquement** les fils 230 V, qui ne vont qu'au bornier `COM`/`NO` du relais, de l'ESP32 et des LEDs.
   - **Bloquer les câbles** avec des presse-étoupes ou des serre-câbles, pour qu'un fil arraché ne puisse pas toucher la partie basse tension.
   - Utiliser du câble souple 2 × 0,75 mm² **adapté au 230 V** (H05VV-F), pas du fil de breadboard.
   - Sur ces modules bleus, le 230 V passe à quelques millimètres de la partie basse tension. Si le module n'a pas de fente d'isolation entre les deux, envisager un relais d'interface sur rail DIN (bobine 5 V) dans un coffret. Il reste piloté par le même GPIO, via le module actuel ou un transistor.
@@ -201,7 +224,7 @@ L'ancien thermostat d'ambiance (en panne) est relié à la chaudière par **2 fi
 
 | Option | Avantages | Inconvénients |
 |---|---|---|
-| **A. À la place de l'ancien thermostat**, au mur, au bout du câble existant | Aucun travail dans la chaudière : on raccorde ses 2 fils à `COM`/`NO`. Le Wi-Fi est souvent meilleur dans la pièce de vie. L'écran et les LEDs restent visibles. | Il faut une prise à proximité pour le chargeur USB, ou une alimentation 230 V → 5 V encastrée, plus délicate à installer. Le 230 V arrive dans le boîtier mural. |
+| **A. À la place de l'ancien thermostat**, au mur, au bout du câble existant | Aucun travail dans la chaudière : on raccorde ses 2 fils à `COM`/`NO`. Le Wi-Fi est souvent meilleur dans la pièce de vie. Les LEDs restent visibles. | Il faut une prise à proximité pour le chargeur USB, ou une alimentation 230 V → 5 V encastrée, plus délicate à installer. Le 230 V arrive dans le boîtier mural. |
 | **B. Près de la chaudière** | Proche du bornier, et accessible pour la maintenance. | Il faut ouvrir la chaudière et retirer les fils de l'ancien thermostat du bornier d'alimentation. Le Wi-Fi est parfois faible en chaufferie. Le local est chaud. |
 
 L'option A est la plus simple si une prise est disponible près de l'ancien thermostat.

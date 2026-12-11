@@ -22,7 +22,7 @@ En 0.4.0, l'écran OLED SH1106 avait été retiré au profit des 3 LEDs : allum�
 | Rôle | Voyant permanent, lisible d'un coup d'œil | Détail à la demande |
 | Ce qu'il montre | Demande de chauffe, connexion HA, Wi-Fi perdu, watchdog déclenché | 5 pages : accueil, pièces, historique 24 h, forçage, système (voir chauffage.md, « Écran et bouton rotatif ») |
 | Allumé | Toujours | Seulement après un geste sur le bouton, 30 s. Il ne reste pas assez allumé pour marquer. |
-| Boîtier | 3 trous de 8,4 mm en colonne et un plot | Fenêtre de 31 × 16 mm avec 4 plots, et un trou de 7,4 mm pour le bouton |
+| Boîtier | 3 trous de 8,4 mm en colonne et deux plots | Fenêtre de 31 × 16 mm avec 4 plots, et un trou de 7,4 mm avec deux plots pour le bouton |
 | Câblage | 3 fils et une masse, sans résistance (elles sont sur le module) | Bus I²C à 4 fils, et 5 fils pour le bouton |
 | Firmware | Inchangé | Polices stockées dans `fonts/`, plus de téléchargement à la compilation |
 
@@ -32,12 +32,12 @@ Les LEDs restent la référence en cas de problème : elles ne dépendent ni de 
 
 Les deux cartes disponibles :
 
-| | « ESP32 Terminal Adapter » 38 broches (environ 74 × 67 mm) | Plaque pastillée 5 × 7 cm (18 × 24 trous) |
+| | « ESP32 Terminal Adapter » 38 broches (66,2 × 78,5 mm) | Plaque pastillée 5 × 7 cm (18 × 24 trous) |
 |---|---|---|
 | Montage | L'ESP32 s'enfiche, les fils se vissent sur 2 × 19 borniers | Barrettes femelles à souder, fils soudés |
 | Démontage de l'ESP32 | Immédiat | Immédiat si on soude des barrettes femelles |
 | Fiabilité des contacts | Bonne, avec des embouts de câblage | Très bonne |
-| Encombrement du boîtier | Environ 169 × 109 mm : il faut de la place pour les fils des borniers | Environ 140 × 105 mm |
+| Encombrement du boîtier | 164 × 113 mm : il faut de la place pour les fils des borniers | Environ 147 × 105 mm |
 | Réglage dans le modèle | `lv_board = "adaptateur"` (défaut) | `lv_board = "plaque_5x7"`, vis M2 |
 
 **Recommandé : l'adaptateur à borniers.** Tout se visse ou s'enfiche, rien n'est à souder, et on peut changer l'ESP32 sans outil. La plaque pastillée donne un boîtier plus compact, au prix d'une demi-heure de soudure.
@@ -51,7 +51,7 @@ Dans le boîtier, l'adaptateur est posé **borniers à gauche et à droite**, l'
 
 ## Vue d'ensemble
 
-Vu de face, couvercle retiré. Dimensions extérieures avec l'adaptateur : environ **169 × 109 × 37 mm**, plus deux oreilles de 15 mm de chaque côté. OpenSCAD affiche les cotes exactes dans la console (`echo`).
+Vu de face, couvercle retiré. Dimensions extérieures avec l'adaptateur : **164 × 113 × 37 mm**, plus deux oreilles de 15 mm de chaque côté. OpenSCAD affiche les cotes exactes dans la console (`echo`).
 
 ```
   ┌──────────────────────────────────┬──┬─────────────────────────────┐
@@ -73,13 +73,13 @@ Vu de face, couvercle retiré. Dimensions extérieures avec l'adaptateur : envir
 
 ![Face avant du couvercle](img/boitier_couvercle.png)
 
-- **Compartiment 230 V**, à gauche : le module relais est posé borniers à gauche (`bo`), face à l'arrivée du câble. Ses connecteurs basse tension sont côté cloison.
+- **Compartiment 230 V**, à gauche : le module relais est posé borniers à gauche (`bo`), face à l'arrivée du câble. Ses borniers sont sur le petit côté de la carte (38 mm), et son connecteur basse tension à picots droits sur le bord opposé, côté cloison.
 - **Cloison** : une encoche de 14 × 10 mm en haut laisse passer les 4 fils `VCC`, `IN1`, `JD-VCC` et `GND`. Deux nervures du couvercle viennent l'encadrer.
 - **Compartiment basse tension**, à droite : l'ESP32 est debout, antenne en haut. Rien de métallique ne doit se trouver devant l'antenne.
 - **Couvercle** : en haut, la fenêtre de l'écran, chanfreinée côté face avant. À droite, le module LEDs en colonne comme un feu tricolore, avec la légende gravée à gauche de chaque LED (« Alarme », « Chauffe », « HA »). En bas à gauche, le bouton rotatif. Un pictogramme « 230 V » est gravé au-dessus du compartiment 230 V.
-  - Le **module LEDs** est debout contre la paroi droite, LED rouge en haut et broches vers le bas. Ses LEDs traversent le couvercle et dépassent de 2 mm. Sa carte se visse sur un plot sous le couvercle, à 8 mm au-dessus des borniers de droite, à l'écart de l'ESP32. Ses 4 fils traversent au-dessus de l'ESP32 vers GPIO25 à 27, côté cloison, comme celui de GPIO17 en sens inverse.
-  - L'**écran** est vissé sous le couvercle sur 4 plots de 2 mm, verre contre le couvercle, entre la cloison et le module LEDs. Son connecteur, en haut, tombe au-dessus de l'antenne et non de l'ESP32.
-  - Le **bouton** est au-dessus des borniers de gauche : il reste environ 4 mm entre son module et le haut des borniers.
+  - Le **module LEDs** est debout contre la paroi droite, LED rouge en haut et broches vers le bas. Sa carte est en T : une tête de 13 mm de large qui porte les LEDs, un col étroit, puis un pied de 21,5 mm percé de deux trous, d'où sort le connecteur coudé. Ses LEDs traversent le couvercle et dépassent de 2 mm. Le pied se visse sur deux plots sous le couvercle, à 8 mm au-dessus des borniers de droite, à l'écart de l'ESP32. Ses 4 fils traversent au-dessus de l'ESP32 vers GPIO25 à 27, côté cloison, comme celui de GPIO17 en sens inverse.
+  - L'**écran** est vissé sous le couvercle sur 4 plots de 3 mm, verre contre le couvercle, entre la cloison et le module LEDs. Son connecteur, en haut, tombe au-dessus de l'antenne et non de l'ESP32.
+  - Le **bouton** est au-dessus des borniers de gauche, broches vers le haut, à l'inverse de la position où il a été mesuré. Sa carte se visse sur deux plots de 7 mm, la hauteur du corps de l'encodeur, et l'écrou serre le canon sur le couvercle. L'ergot anti-rotation tombe dans une cuvette du couvercle : rien à couper. La carte reste sous le bas de l'ESP32, et son connecteur à gauche de l'ESP32. Il reste environ 8 mm entre la carte et le haut des borniers.
 
 ### Arrivée du câble 230 V
 
@@ -93,27 +93,24 @@ Paramètre `hv_entry` :
 
 Dans tous les cas, la **bride** plaque le câble sur le fond juste devant les borniers. Sa languette serre tout ce qui fait plus de 2,5 mm d'épaisseur, que ce soit un câble gainé ou deux fils côte à côte.
 
-## Cotes à mesurer avant d'imprimer
+## Cotes mesurées
 
-Les valeurs par défaut sont celles de cartes courantes. Elles varient d'un vendeur à l'autre : **les vérifier au pied à coulisse** et corriger le début du fichier `.scad`.
+Toutes les cartes ont été mesurées au pied à coulisse le 12 décembre 2026, et les valeurs reportées au début du fichier `.scad`. Pour une autre carte, reprendre ces cotes et les corriger.
 
-**État au 11 décembre 2026 : aucune de ces cotes n'a encore été mesurée sur les pièces réelles.** Les STL de `hardware/stl/` et l'image du couvercle utilisent les valeurs par défaut. Après saisie des mesures : régénérer les STL, vérifier que `part = "controle"` reste vide, puis mettre à jour l'image du couvercle.
-
-| Paramètre | Quoi mesurer | Défaut |
+| Carte | Cotes retenues | Paramètres |
 |---|---|---|
-| `relay_pcb` | Module relais : longueur du côté borniers × profondeur | 50 × 39 mm |
-| `relay_holes` | Centre de chaque trou : `u` le long du côté borniers, `v` depuis le bord des borniers | 3 mm des bords |
-| `lv_pcb`, `lv_holes` | Carte support posée comme dans le boîtier (borniers à gauche et à droite) : largeur × hauteur, et centres des trous depuis l'angle bas gauche | Adaptateur : 67 × 74 mm, estimé sur photo. Plaque : 50 × 70 mm. Trous à 3 mm des bords |
-| `usb_x` | Position de l'encoche USB, dans les cotes dérivées : à aligner sur la prise de l'ESP32 ou de la carte support | Centre de la carte |
-| `term_gap` | Place devant les borniers. L'augmenter pour du fil rigide de 1,5 mm² | 26 mm |
-| `inner_h` | Hauteur du plus haut composant + connecteurs Dupont coudés. Avec des Dupont droits, prévoir environ 25 mm au-dessus du fond | 32 mm |
-| `oled_pcb`, `oled_holes` | Carte de l'écran (connecteur en haut) et entraxe de ses 4 trous | 35,4 × 33,5 mm, entraxe 30,4 × 28,4 mm |
-| `oled_win`, `oled_win_dy` | Zone qui s'allume : sa taille plus 1 mm de marge, et la position de son centre au-dessus du centre de la carte. L'allumer avec le firmware et mesurer | 31 × 16 mm, 1,5 mm |
-| `oled_glass_t` | Épaisseur du verre au-dessus de la carte : c'est la hauteur des plots | 2,0 mm |
-| `enc_hole_d`, `enc_pcb`, `enc_off` | Canon fileté du bouton, carte du module et position de l'axe sur cette carte | 7,4 mm, 19 × 26 mm, 7 mm |
-| `led_d`, `led_pitch`, `led_top` | Module LEDs : diamètre des LEDs, entraxe, et centre de la LED rouge depuis le haut de la carte | 8 mm, 13 mm, 8 mm |
-| `led_mod_pcb`, `led_mod_h` | Carte du module (largeur × longueur, broches non comprises), et hauteur du dessous de la carte au sommet des LEDs | 21 × 56 mm, 11 mm |
-| `led_mod_hole` | Trou de fixation du module : décalage depuis l'axe des LEDs (négatif = à gauche, LEDs face à soi, broches en bas) et distance depuis le haut de la carte | −6 mm, 50 mm |
+| Module relais 2 canaux | Carte 38 mm le long des borniers × 50 mm de profondeur. Trous Ø 3 à 3 mm des bords. Relais de 15,5 mm de haut. Borniers de 8,5 × 10 mm, en retrait de 4,5 mm du bord. Connecteur basse tension à picots droits, 8,5 mm, sur le bord opposé aux borniers. K1 est le relais du bas. Soudures : 2 mm | `relay_pcb`, `relay_holes`, `relay_h`, `relay_term`, `relay_term_inset`, `relay_header_h` |
+| Adaptateur à borniers | Carte 66,2 × 78,5 mm, trous Ø 3,5 à 3 mm des bords. Borniers de 7 × 9 mm sur 67 mm de long, en retrait de 5,5 mm du bord. ESP32 enfiché : prise USB à 33 mm du bord gauche, bas de l'ESP32 à 14,5 mm du bas de la carte, point le plus haut à 17,5 mm au-dessus de la carte. Soudures : 1,5 mm | `lv_pcb`, `lv_holes`, `lv_term`, `lv_term_inset`, `esp_usb_x`, `esp_y0`, `esp_top` |
+| Écran SH1106 1,3" | Carte 35,4 × 33,5 mm, trous Ø 3 à 30,4 × 28,4 mm d'entraxe. Verre 35 × 22 mm à 6 mm du haut de la carte, face avant à 3 mm au-dessus de la carte. Zone allumée 29,4 × 14,7 mm, centrée en largeur, à 7,9 mm du haut. Picots droits au dos. Composants au dos : 1,5 mm | `oled_pcb`, `oled_holes`, `oled_win`, `oled_win_dy`, `oled_glass`, `oled_glass_t`, `oled_back_h` |
+| Module LEDs | Carte en T : tête 13 × 35 mm, col 5 × 12 mm, pied 21,5 × 8,5 mm. LEDs Ø 8 (collerette Ø 9) à 11 mm d'entraxe, LED rouge à 5,5 mm du haut. 12,5 mm du dessous de la carte au sommet des LEDs. Deux trous Ø 3 à 15 mm d'entraxe, à 4,5 mm du bas. Connecteur coudé dans le plan, broches marquées G, Y, R, GND de gauche à droite (à confirmer) | `led_d`, `led_collar_d`, `led_pitch`, `led_head`, `led_neck`, `led_foot`, `led_top`, `led_mod_h`, `led_holes` |
+| Bouton KY-040 | Carte 19 × 26 mm. Mesuré broches en bas : axe à 16 mm du bas et 11 mm de la gauche, deux trous Ø 3 à 2,5 mm du bord gauche, à 4,5 et 21,5 mm du bas. Canon M7 de 7 mm, écrou de 2 mm et rondelle de 0,5 mm. Corps de 12,5 mm de côté et 7 mm de haut. Axe de 6 mm à méplat, 13 mm au-delà du canon. Ergot à 7,8 mm de l'axe, du côté opposé aux broches. Connecteur coudé dans le plan, centré à 11,5 mm de la gauche | `enc_pcb`, `enc_axis`, `enc_body`, `enc_body_h`, `enc_holes`, `enc_tab`, `enc_header_x` (cotes du bouton converties pour sa position dans le boîtier, broches en haut) |
+
+Il reste deux réglages à ajuster sans pied à coulisse :
+
+| Paramètre | Quoi | Défaut |
+|---|---|---|
+| `term_gap` | Place devant les borniers du relais. L'augmenter pour du fil rigide de 1,5 mm² | 26 mm |
+| `inner_h` | Hauteur utile sous le couvercle. Avec les cotes mesurées, l'ESP32 monte à 24,1 mm au-dessus du fond intérieur, sous l'écran | 32 mm |
 
 Pour vérifier : `part = "assemblage"` affiche les cartes en transparence (bleu : relais, vert : support et ESP32, bleu nuit : écran, gris : bouton, noir : module LEDs). Leurs dimensions doivent tenir sans toucher les colonnes ni la cloison. `part = "controle"` calcule les chevauchements, couvercle monté : OpenSCAD doit répondre « Current top level object is empty ».
 
@@ -141,7 +138,9 @@ Pour une plaque pastillée : ajouter `-D 'lv_board="plaque_5x7"'` à la commande
 
 Les gravures utilisent la police Liberation Sans. Si elle n'est pas installée, OpenSCAD en prend une autre, un peu plus large : les légendes des LEDs ont la place de s'allonger vers la gauche.
 
-Vérifié le 11 décembre 2026 avec OpenSCAD 2021.01 : les trois pièces sont des solides fermés et valides. Ni les cartes, ni la bride, ni les LEDs ne touchent le boîtier ou le couvercle. Le couvercle ne fait que se poser sur le haut des parois. Avec l'écran, le bouton et le module LEDs (connecteurs droits et fils Dupont, le cas le plus encombrant), `part = "controle"` est vide.
+Vérifié le 12 décembre 2026 avec OpenSCAD 2021.01, avec les cotes mesurées : les trois pièces sont des solides fermés et valides, et `part = "controle"` est vide. Ni les cartes, ni la bride, ni les LEDs ne touchent le boîtier ou le couvercle. Le couvercle ne fait que se poser sur le haut des parois. Le contrôle compte l'ESP32 sur toute sa hauteur (17,5 mm), la fiche micro-USB, et des fils Dupont sur tous les connecteurs, le cas le plus encombrant.
+
+Les deux images de cette page datent du 11 décembre et montrent encore les cotes estimées : le module LEDs y est rectangulaire et le bouton n'a pas de plots.
 
 Conseil : imprimer d'abord le couvercle seul, puis un essai rapide du boîtier à 2 ou 3 couches de hauteur. On vérifie ainsi l'emboîtement et la position des entretoises avant la vraie impression.
 
@@ -150,17 +149,18 @@ Conseil : imprimer d'abord le couvercle seul, puis un essai rapide du boîtier �
 | Quantité | Pièce | Usage |
 |---|---|---|
 | 6 | Vis M3 × 10 tête fraisée | Couvercle. Elles se taraudent dans les colonnes. Pour des inserts à chaud M3, passer `post_hole` à 4,0. |
-| 4 | Vis M3 × 6 | Module relais |
+| 4 | Vis M3 × 6 | Module relais. Ses trous font 3 mm : la vis M3 passe juste. Sinon, prendre des M2,5 × 6 |
 | 4 | Vis M3 × 6 (M2 × 6 pour la plaque pastillée) | Carte support |
 | 2 | Vis M3 × 16 | Bride du câble 230 V |
 | 2 | Vis Ø 4 mm + chevilles | Fixation murale, par les oreilles |
 | 1 | Collier de serrage de 2,5 à 3,6 mm de large | Câble USB, sur l'ancrage prévu au fond |
 | 1 | Module LEDs « feu tricolore » rouge, jaune, verte, résistances intégrées | Voyants |
-| 1 | Vis M2 × 6 autotaraudeuse | Module LEDs, sur son plot |
+| 2 | Vis M2 × 6 autotaraudeuses | Module LEDs, sur ses deux plots |
 | 1 | Écran OLED SH1106 1,3" I²C, 4 broches | Écran |
 | 4 | Vis M2 × 4 autotaraudeuses | Écran, sur ses plots. Pas plus long : la vis sortirait en face avant |
-| 1 | Module bouton rotatif KY-040, avec son écrou M7 | Bouton |
-| 1 | Bouton de 15 à 20 mm de diamètre, pour axe 6 mm crénelé | Bouton |
+| 1 | Module bouton rotatif KY-040, avec son écrou M7 et sa rondelle | Bouton |
+| 2 | Vis M2 × 6 autotaraudeuses | Bouton, sur ses deux plots |
+| 1 | Bouton de 15 à 20 mm de diamètre, pour axe de 6 mm à méplat (en D) | Bouton. L'axe dépasse de 13 mm au-dessus du canon |
 | 12 | Fils Dupont femelle, ou fils souples | Liaison ESP32 ↔ module LEDs (4), écran (4) et bouton (4, le `+` reste libre) |
 | 2 | Embouts de câblage doubles 2 × 0,5 mm² | Deux fils dans une même borne : `3V3` (relais + écran) et `GND` (relais + bouton). Voir chauffage-cablage.md, « Partage des bornes d'alimentation » |
 | 4 | Fils Dupont femelle, ou fils souples | Liaison ESP32 ↔ module relais |
@@ -173,9 +173,8 @@ Conseil : imprimer d'abord le couvercle seul, puis un essai rapide du boîtier �
 2. **Carte support** : la visser sur ses 4 entretoises, ESP32 enfiché antenne en haut.
 3. **Module relais** : retirer le cavalier JD-VCC, puis visser le module borniers à gauche. Repérer lequel des deux borniers est **K1**, celui piloté par `IN1`.
 4. **Fils basse tension** : 4 fils par l'encoche de la cloison, selon le tableau de chauffage-cablage.md. Ce sont `3V3` vers `VCC`, `GPIO17` vers `IN1`, `5V` vers `JD-VCC` et `GND` vers `GND`.
-5. **Module LEDs** : engager ses 3 LEDs par l'intérieur dans les trous du couvercle, LED rouge en haut, et visser la carte sur son plot avec la vis M2 × 6. Câbler `R` à GPIO25, `Y` à GPIO26, `G` à GPIO27 et `GND` à GND.
-6. **Écran** : retirer le film de protection, poser l'écran verre contre le couvercle, connecteur vers les LEDs, et le visser sur ses 4 plots avec les vis M2 × 4. Câbler `VCC` au 3V3, `GND`, `SDA` à GPIO21 et `SCL` à GPIO22.
-7. **Bouton rotatif** : passer son canon par l'intérieur, broches vers le haut du boîtier, et serrer l'écrou côté face avant. Si l'encodeur a un ergot anti-rotation, le couper à la pince ou percer un trou de 2,5 mm en face. Câbler `GND`, `CLK` à GPIO32, `DT` à GPIO33 et `SW` à GPIO14. Laisser le `+` libre : les résistances de tirage internes de l'ESP32 suffisent. Poser le bouton sur l'axe.
+5. **Module LEDs** : engager ses 3 LEDs par l'intérieur dans les trous du couvercle, LED rouge en haut, et visser le pied de la carte sur ses deux plots avec les vis M2 × 6. Câbler `R` à GPIO25, `Y` à GPIO26, `G` à GPIO27 et `GND` à GND.6. **Écran** : retirer le film de protection, poser l'écran verre contre le couvercle, connecteur vers les LEDs, et le visser sur ses 4 plots avec les vis M2 × 4. Câbler `VCC` au 3V3, `GND`, `SDA` à GPIO21 et `SCL` à GPIO22.
+7. **Bouton rotatif** : passer son canon par l'intérieur, broches vers le haut du boîtier, l'ergot anti-rotation dans sa cuvette. Visser la carte sur ses deux plots avec les vis M2 × 6, puis serrer la rondelle et l'écrou côté face avant. Câbler `GND`, `CLK` à GPIO32, `DT` à GPIO33 et `SW` à GPIO14. Laisser le `+` libre : les résistances de tirage internes de l'ESP32 suffisent. Poser le bouton sur l'axe.
 8. **Essais sur table**, couvercle fermé et **sans aucun 230 V** : refaire les essais 1 à 3 de chauffage-cablage.md, au multimètre entre `COM` et `NO`.
 9. **Pose** : suivre la procédure de raccordement de chauffage-cablage.md, disjoncteur coupé. Fixer le boîtier par ses oreilles, la fente arrière face à la sortie des fils. Raccorder `COM` et `NO` de K1, serrer la bride, visser le couvercle, puis rétablir le courant.
 

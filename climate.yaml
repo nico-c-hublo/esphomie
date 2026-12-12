@@ -195,8 +195,10 @@ interval:
   # sans action. Un OLED qui affiche une image fixe 24 h/24 marque en quelques mois.
   - interval: 500ms
     then:
+      # Un écran absent au démarrage est marqué « failed » et n'a pas de tampon
+      # d'image : l'appeler planterait l'ESP. Les LEDs continuent sans lui.
       - lambda: |-
-          if (!id(ui_on)) return;
+          if (!id(ui_on) || id(screen).is_failed()) return;
           if (millis() - id(ui_last_input_ms) > ${screen_timeout_s} * 1000UL) {
             id(ui_on) = false;
             id(ui_page) = 0;
@@ -230,6 +232,7 @@ script:
       sens: int
     then:
       - lambda: |-
+          if (id(screen).is_failed()) return;   // voir l'intervalle de l'écran
           id(ui_last_input_ms) = millis();
           if (!id(ui_on)) {
             id(ui_on) = true;

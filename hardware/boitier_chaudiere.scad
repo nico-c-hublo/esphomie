@@ -25,6 +25,7 @@ part = "assemblage"; // [assemblage, boitier, couvercle, bride, controle]
 wall = 2.4;      // parois et cloison (6 périmètres de 0,4 mm)
 floor_t = 2.4;   // fond (côté mur)
 lid_t = 2.4;     // couvercle
+lid_chamfer = 0.5;  // chanfrein du bord de la face avant
 inner_h = 32;    // hauteur utile intérieure
 corner_r = 3;    // arrondi des angles extérieurs
 fit = 0.3;       // jeu d'emboîtement du couvercle
@@ -71,12 +72,12 @@ led_d = 8;                 // diamètre des LEDs (trou : + 0,4)
 led_collar_d = 9;          // collerette à la base des LEDs
 led_pitch = 11;            // entraxe des LEDs
 led_head = [13, 35];       // tête : largeur × hauteur
-led_neck = [5, 12];        // col
+led_neck = [5, 10];        // col (12 mesuré ; 10 pour retomber sur led_holes, à vérifier)
 led_foot = [21.5, 8.5];    // pied, broches non comprises
 led_top = 5.5;             // centre de la LED rouge depuis le haut de la tête
 led_mod_h = 12.5;          // du dessous de la carte au sommet des LEDs
 led_proud = 2;             // les LEDs dépassent d'autant de la face avant
-led_holes = [15, 4.5];     // trous Ø 3 du pied : entraxe, centre depuis le bas de la carte
+led_holes = [15, 42.5];    // trous Ø 3 du pied : entraxe, distance de leur ligne au centre de la LED rouge
 led_peg_hole = 1.7;        // avant-trou pour vis M2 × 6 autotaraudeuse
 
 /* [Écran OLED SH1106 1,3"] */
@@ -101,7 +102,7 @@ enc_body = 12.5;             // côté du corps carré de l'encodeur
 enc_body_h = 7;              // corps : du dessus de la carte à la base du canon
 // Trous Ø 3 de la carte, depuis l'axe : sur le bord droit, au-dessus et en dessous
 enc_holes = [[8.5, -5.5], [8.5, 11.5]];
-enc_tab = [0, -7.8];         // ergot anti-rotation, depuis l'axe : logé dans une cuvette du couvercle
+enc_tab = [0, -5.8];         // ergot anti-rotation, depuis l'axe : logé dans une cuvette du couvercle (7,8 mesuré, -2 après essai)
 enc_header_x = -0.5;         // centre du connecteur coudé, depuis l'axe
 enc_header_h = 4;            // connecteur : hauteur depuis le dessous de la carte
 enc_peg_hole = 1.7;          // avant-trou pour vis M2 × 6 autotaraudeuse
@@ -207,7 +208,8 @@ led_mod_top = D - po - (post_d + 2 * fit) / 2 - 1;
 led_mod_bot = led_mod_top - led_mod_len;                    // bas du pied
 led_y = [for (i = [0 : 2]) led_mod_top - led_top - i * led_pitch];
 led_pcb_z = H + lid_t + led_proud - led_mod_h;   // dessous de la carte
-led_pegs = [for (s = [-1, 1]) [led_mod_x + s * led_holes[0] / 2, led_mod_bot + led_holes[1]]];
+// Plots repérés depuis la LED rouge, qui cale la carte : ils ne dépendent pas des longueurs tête, col, pied.
+led_pegs = [for (s = [-1, 1]) [led_mod_x + s * led_holes[0] / 2, led_y[0] - led_holes[1]]];
 led_labels = ["Alarme", "Chauffe", "HA"];
 led_colors = ["red", "yellow", "green"];
 
@@ -215,7 +217,8 @@ led_colors = ["red", "yellow", "green"];
 // tombe dans la marge haute, au-dessus de l'antenne et non de l'ESP32.
 // Centré entre la cloison et le module LEDs, mais la fenêtre, chanfrein compris
 // (1,3 mm), garde 2 mm avec les légendes gravées à gauche des LEDs.
-led_label_w = 16;   // largeur de la plus longue légende, « Chauffe »
+led_label_size = 3.3;   // gras : traits d'environ 0,6 mm. Plus grand, l'écran poussé à gauche touche la colonne de la cloison
+led_label_w = 17;       // largeur de la plus longue légende, « Chauffe »
 oled_c = [min((part_x0 + wall + post_d / 2 + led_mod_x - led_mod_w / 2) / 2,
               led_mod_x - led_d / 2 - 3 - led_label_w - 2 - 1.3 - oled_win[0] / 2),
           D - wall - fit - skirt_t - 0.5 - oled_pcb[1] / 2];
@@ -333,10 +336,10 @@ module engravings_2d() {
     hv_cx = hv_x0 + hv_w / 2;
     translate([hv_cx, D / 2 + 14]) warning_2d(24);
     translate([hv_cx, D / 2 - 6]) text("230 V", size = 7, font = "Liberation Sans:style=Bold", halign = "center", valign = "center");
-    translate([hv_cx, D / 2 - 18]) text("Couper le disjoncteur", size = 3.2, font = "Liberation Sans", halign = "center", valign = "center");
-    translate([hv_cx, D / 2 - 23]) text("avant d'ouvrir", size = 3.2, font = "Liberation Sans", halign = "center", valign = "center");
+    translate([hv_cx, D / 2 - 18]) text("Couper le disjoncteur", size = 4, font = "Liberation Sans:style=Bold", halign = "center", valign = "center");
+    translate([hv_cx, D / 2 - 23.5]) text("avant d'ouvrir", size = 4, font = "Liberation Sans:style=Bold", halign = "center", valign = "center");
     for (i = [0 : 2])
-        translate([led_mod_x - led_d / 2 - 3, led_y[i]]) text(led_labels[i], size = 3, font = "Liberation Sans:style=Bold", halign = "right", valign = "center");
+        translate([led_mod_x - led_d / 2 - 3, led_y[i]]) text(led_labels[i], size = led_label_size, font = "Liberation Sans:style=Bold", halign = "right", valign = "center");
     if (oled)
         translate([oled_c[0], (oled_win_c[1] - oled_win[1] / 2 + enc_c[1]) / 2]) text("Chaudière", size = 6, font = "Liberation Sans:style=Bold", halign = "center", valign = "center");
     else
@@ -350,7 +353,12 @@ module lid() {
     post_clear = post_d + 2 * fit;
     difference() {
         union() {
-            translate([0, 0, H]) rounded_block([W, D, lid_t], corner_r);
+            // Plaque, face avant chanfreinée : le chanfrein absorbe le pied d'éléphant
+            // de la première couche, puisque la face est imprimée sur le plateau.
+            hull() {
+                translate([0, 0, H]) linear_extrude(lid_t - lid_chamfer) rounded_rect([W, D], corner_r);
+                translate([0, 0, H + lid_t - 0.01]) linear_extrude(0.01) offset(delta = -lid_chamfer) rounded_rect([W, D], corner_r);
+            }
             // Jupe d'emboîtement le long des parois extérieures
             translate([0, 0, H - skirt_h]) difference() {
                 linear_extrude(skirt_h + 0.01) difference() {
@@ -483,7 +491,7 @@ module ghost_leds(colored = false) {
     translate([led_mod_x, led_mod_bot, led_pcb_z]) {
         difference() {
             linear_extrude(1.6) led_mod_2d();
-            for (s = [-1, 1]) translate([s * led_holes[0] / 2, led_holes[1], -1]) cylinder(d = 3, h = 4);
+            for (s = [-1, 1]) translate([s * led_holes[0] / 2, led_y[0] - led_holes[1] - led_mod_bot, -1]) cylinder(d = 3, h = 4);
         }
         translate([-5.1, -20, 0]) cube([10.2, 22.5, 4.1]);
     }

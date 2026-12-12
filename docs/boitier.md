@@ -23,7 +23,7 @@ En 0.4.0, l'écran OLED SH1106 avait été retiré au profit des 3 LEDs : allum�
 | Ce qu'il montre | Demande de chauffe, connexion HA, Wi-Fi perdu, watchdog déclenché | 5 pages : accueil, pièces, historique 24 h, forçage, système (voir chauffage.md, « Écran et bouton rotatif ») |
 | Allumé | Toujours | Seulement après un geste sur le bouton, 30 s. Il ne reste pas assez allumé pour marquer. |
 | Boîtier | 3 trous de 8,4 mm en colonne et deux plots | Fenêtre de 31 × 16 mm avec 4 plots, et un trou de 7,4 mm avec deux plots pour le bouton |
-| Câblage | 3 fils et une masse, sans résistance (elles sont sur le module) | Bus I²C à 4 fils, et 5 fils pour le bouton |
+| Câblage | 3 fils et une masse | Bus I²C à 4 fils, et 4 fils pour le bouton |
 | Firmware | Inchangé | Polices stockées dans `fonts/`, plus de téléchargement à la compilation |
 
 Les LEDs restent la référence en cas de problème : elles ne dépendent ni de HA ni de l'écran. Pour un couvercle sans écran ni bouton, passer `oled = false` dans le modèle.
@@ -102,8 +102,8 @@ Toutes les cartes ont été mesurées au pied à coulisse le 12 décembre 2026, 
 | Module relais 2 canaux | Carte 38 mm le long des borniers × 50 mm de profondeur. Trous Ø 3 à 3 mm des bords. Relais de 15,5 mm de haut. Borniers de 8,5 × 10 mm, en retrait de 4,5 mm du bord. Connecteur basse tension à picots droits, 8,5 mm, sur le bord opposé aux borniers. K1 est le relais du bas. Soudures : 2 mm | `relay_pcb`, `relay_holes`, `relay_h`, `relay_term`, `relay_term_inset`, `relay_header_h` |
 | Adaptateur à borniers | Carte 66,2 × 78,5 mm, trous Ø 3,5 à 3 mm des bords. Borniers de 7 × 9 mm sur 67 mm de long, en retrait de 5,5 mm du bord. ESP32 enfiché : prise USB à 33 mm du bord gauche, bas de l'ESP32 à 14,5 mm du bas de la carte, point le plus haut à 17,5 mm au-dessus de la carte. Soudures : 1,5 mm | `lv_pcb`, `lv_holes`, `lv_term`, `lv_term_inset`, `esp_usb_x`, `esp_y0`, `esp_top` |
 | Écran SH1106 1,3" | Carte 35,4 × 33,5 mm, trous Ø 3 à 30,4 × 28,4 mm d'entraxe. Verre 35 × 22 mm à 6 mm du haut de la carte, face avant à 3 mm au-dessus de la carte. Zone allumée 29,4 × 14,7 mm, centrée en largeur, à 7,9 mm du haut. Picots droits au dos. Composants au dos : 1,5 mm | `oled_pcb`, `oled_holes`, `oled_win`, `oled_win_dy`, `oled_glass`, `oled_glass_t`, `oled_back_h` |
-| Module LEDs | Carte en T : tête 13 × 35 mm, col 5 × 12 mm, pied 21,5 × 8,5 mm. LEDs Ø 8 (collerette Ø 9) à 11 mm d'entraxe, LED rouge à 5,5 mm du haut. 12,5 mm du dessous de la carte au sommet des LEDs. Deux trous Ø 3 à 15 mm d'entraxe, à 4,5 mm du bas. Connecteur coudé dans le plan, broches marquées G, Y, R, GND de gauche à droite | `led_d`, `led_collar_d`, `led_pitch`, `led_head`, `led_neck`, `led_foot`, `led_top`, `led_mod_h`, `led_holes` |
-| Bouton KY-040 | Carte 19 × 26 mm. Mesuré broches en bas : axe à 16 mm du bas et 11 mm de la gauche, deux trous Ø 3 à 2,5 mm du bord gauche, à 4,5 et 21,5 mm du bas. Canon M7 de 7 mm, écrou de 2 mm et rondelle de 0,5 mm. Corps de 12,5 mm de côté et 7 mm de haut. Axe de 6 mm à méplat, 13 mm au-delà du canon. Ergot à 7,8 mm de l'axe, du côté opposé aux broches. Connecteur coudé dans le plan, centré à 11,5 mm de la gauche | `enc_pcb`, `enc_axis`, `enc_body`, `enc_body_h`, `enc_holes`, `enc_tab`, `enc_header_x` (cotes du bouton converties pour sa position dans le boîtier, broches en haut) |
+| Module LEDs | Carte en T : tête 13 × 35 mm, col 5 × 10 mm (12 mesuré, à revérifier), pied 21,5 × 8,5 mm. LEDs Ø 8 (collerette Ø 9) à 11 mm d'entraxe, LED rouge à 5,5 mm du haut. 12,5 mm du dessous de la carte au sommet des LEDs. Deux trous Ø 3 à 15 mm d'entraxe, à 5,5 mm du bas du pied (pas centrés), et leur ligne à 42,5 mm du centre de la LED rouge. Connecteur coudé dans le plan, broches marquées G, Y, R, GND de gauche à droite | `led_d`, `led_collar_d`, `led_pitch`, `led_head`, `led_neck`, `led_foot`, `led_top`, `led_mod_h`, `led_holes` |
+| Bouton KY-040 | Carte 19 × 26 mm. Mesuré broches en bas : axe à 16 mm du bas et 11 mm de la gauche, deux trous Ø 3 à 2,5 mm du bord gauche, à 4,5 et 21,5 mm du bas. Canon M7 de 7 mm, écrou de 2 mm et rondelle de 0,5 mm. Corps de 12,5 mm de côté et 7 mm de haut. Axe de 6 mm à méplat, 13 mm au-delà du canon. Ergot à 5,8 mm de l'axe, du côté opposé aux broches (7,8 mesuré : cuvette trop loin de 2 mm au premier essai). Connecteur coudé dans le plan, centré à 11,5 mm de la gauche | `enc_pcb`, `enc_axis`, `enc_body`, `enc_body_h`, `enc_holes`, `enc_tab`, `enc_header_x` (cotes du bouton converties pour sa position dans le boîtier, broches en haut) |
 
 Il reste deux réglages à ajuster sans pied à coulisse :
 
@@ -120,10 +120,32 @@ Pour vérifier : `part = "assemblage"` affiche les cartes en transparence (bleu 
 |---|---|
 | Matière | **PETG** ou ASA. Le PLA se déforme dès 55 °C environ : à éviter près de la chaudière. |
 | Couche | 0,2 mm |
-| Parois | 6 périmètres : les parois de 2,4 mm sont alors pleines |
+| Parois | 6 périmètres pour le boîtier : ses parois de 2,4 mm sont alors pleines. 2 pour le couvercle (voir ci-dessous) |
 | Remplissage | 25 % |
 | Supports | Aucun |
 | Orientation | Déjà faite dans le modèle : boîtier sur le fond, couvercle face avant sur le plateau (gravures côté plateau), bride à plat |
+
+### Finition de la face avant du couvercle
+
+Le couvercle s'imprime face avant sur le plateau, sans supports : la face avant est la première couche, et les gravures (0,6 mm, soit 3 couches) sont des creux dans les premières couches. Le premier essai a montré trois défauts : un halo de périmètres autour de chaque lettre, le petit texte bouché, et des zones brillantes arrachées par la buse. Le modèle en tient compte (textes en gras, traits de 0,6 mm au moins, chanfrein de 0,5 mm sur le bord de la face pour le pied d'éléphant). Le reste se règle dans le trancheur.
+
+Réglé pour une Prusa MK4S, buse HF 0,4, profils « 0.20mm STRUCTURAL @MK4S 0.4 » et « Overture PETG @MK4S HF0.4 ». Ces profils ont déjà une première couche de 0,2 mm (les gravures de 0,6 mm tombent pile sur 3 couches), 2 périmètres, des ponts fins (Thick bridges décoché), une face en Monotonic, la compensation du pied d'éléphant à 0,2 mm et le ventilateur coupé sur les 3 premières couches. Il ne reste à changer que :
+
+| Réglage PrusaSlicer (mode Expert) | Profil | Couvercle | Pourquoi |
+|---|---|---|---|
+| Print Settings › Layers and perimeters › Perimeters, sur les couches gravées seulement | 2 | **1** de 0 à 0,6 mm | Chaque lettre est entourée de ses périmètres, qui tournent autour d'elle alors que la face est remplie en lignes droites : c'est le halo. Un seul le réduit de moitié. Clic droit sur l'objet › Height range Modifier, plage 0 – 0,6 mm |
+| Print Settings › Speed › First layer speed | 40 mm/s | **20 mm/s** | Contours des lettres plus précis, écrasement plus régulier |
+| Print Settings › Advanced › Extrusion width › First layer | 0,5 mm | **0,45 mm** | Des lignes plus fines referment moins les petites lettres |
+| Print Settings › Infill › Fill angle | 45° | 0° (facultatif) | Lignes de la face parallèles aux textes plutôt qu'en diagonale |
+| Filament Settings › Cooling › Bridges fan speed | 40 % | 60 % (facultatif) | Fond des lettres (pont de la 4e couche) mieux tendu |
+
+Le couvercle garde les 2 périmètres du profil au-dessus de 0,6 mm (pas les 6 du boîtier). Les autres réglages de Print Settings s'ajoutent au couvercle seul. Ceux de Filament Settings valent pour tout le plateau : imprimer le couvercle seul.
+
+Côté imprimante : la MK4S mesure la hauteur de la buse elle-même, pas de Live Adjust Z à régler. Mais une buse encrassée de PETG fausse cette mesure : la nettoyer avant l'impression. Dégraisser le plateau au liquide vaisselle (les traces de doigts donnent des zones ternes). Une plaque en PEI texturé donne une face mate et régulière qui cache les lignes, et le PETG s'en décolle sans l'abîmer.
+
+`hardware/stl/couvercle.3mf` est le projet PrusaSlicer tout prêt : ces réglages, supports désactivés, et les deux changements de couleur ci-dessous. Il contient sa propre copie du maillage : après une modification du modèle, réimporter `couvercle.stl` dedans.
+
+Pour des lettres en couleur : dans l'aperçu, monter le curseur vertical sur la couche de **0,80 mm** (la première au-dessus des gravures) et cliquer sur le **+** pour insérer un changement de filament (M600), puis faire de même sur **1,60 mm** pour revenir à la couleur de départ. Le fond des gravures est alors fait de 4 couches de la deuxième couleur (0,8 mm, assez pour qu'elle soit franche), et la tranche du couvercle n'en garde qu'un liseré. À chaque pause, purger jusqu'à ce que la nouvelle couleur sorte franche.
 
 Les STL du réglage par défaut (adaptateur à borniers, entrée par l'arrière) sont dans `hardware/stl/`. Après une modification des cotes, les régénérer :
 
@@ -152,7 +174,7 @@ Conseil : imprimer d'abord le couvercle seul, puis un essai rapide du boîtier �
 | 2 | Vis M3 × 16 | Bride du câble 230 V |
 | 2 | Vis Ø 4 mm + chevilles | Fixation murale, par les oreilles |
 | 1 | Collier de serrage de 2,5 à 3,6 mm de large | Câble USB, sur l'ancrage prévu au fond |
-| 1 | Module LEDs « feu tricolore » rouge, jaune, verte, résistances intégrées | Voyants |
+| 1 | Module LEDs « feu tricolore » rouge, jaune, verte | Voyants |
 | 2 | Vis M2 × 6 autotaraudeuses | Module LEDs, sur ses deux plots |
 | 1 | Écran OLED SH1106 1,3" I²C, 4 broches | Écran |
 | 4 | Vis M2 × 4 autotaraudeuses | Écran, sur ses plots. Pas plus long : la vis sortirait en face avant |
@@ -173,7 +195,7 @@ Conseil : imprimer d'abord le couvercle seul, puis un essai rapide du boîtier �
 4. **Fils basse tension** : 4 fils par l'encoche de la cloison, selon le tableau de chauffage-cablage.md. Ce sont `3V3` vers `VCC`, `GPIO17` vers `IN1`, `5V` vers `JD-VCC` et `GND` vers `GND`.
 5. **Module LEDs** : engager ses 3 LEDs par l'intérieur dans les trous du couvercle, LED rouge en haut, et visser le pied de la carte sur ses deux plots avec les vis M2 × 6. Câbler `R` à GPIO25, `Y` à GPIO26, `G` à GPIO27 et `GND` à GND. Sur le module, les broches sont dans l'ordre `G`, `Y`, `R`, `GND` de gauche à droite, LEDs face à soi.
 6. **Écran** : retirer le film de protection, poser l'écran verre contre le couvercle, connecteur vers les LEDs, et le visser sur ses 4 plots avec les vis M2 × 4. Câbler `VCC` au 3V3, `GND`, `SDA` à GPIO21 et `SCL` à GPIO22.
-7. **Bouton rotatif** : passer son canon par l'intérieur, broches vers le haut du boîtier, l'ergot anti-rotation dans sa cuvette. Visser la carte sur ses deux plots avec les vis M2 × 6, puis serrer la rondelle et l'écrou côté face avant. Câbler `GND`, `CLK` à GPIO32, `DT` à GPIO33 et `SW` à GPIO14. Laisser le `+` libre : les résistances de tirage internes de l'ESP32 suffisent. Poser le bouton sur l'axe.
+7. **Bouton rotatif** : passer son canon par l'intérieur, broches vers le haut du boîtier, l'ergot anti-rotation dans sa cuvette. Visser la carte sur ses deux plots avec les vis M2 × 6, puis serrer la rondelle et l'écrou côté face avant. Câbler `GND`, `CLK` à GPIO32, `DT` à GPIO33 et `SW` à GPIO14. Laisser le `+` libre (voir chauffage-cablage.md). Poser le bouton sur l'axe.
 8. **Essais sur table**, couvercle fermé et **sans aucun 230 V** : refaire les essais 1 à 3 de chauffage-cablage.md, au multimètre entre `COM` et `NO`.
 9. **Pose** : suivre la procédure de raccordement de chauffage-cablage.md, disjoncteur coupé. Fixer le boîtier par ses oreilles, la fente arrière face à la sortie des fils. Raccorder `COM` et `NO` de K1, serrer la bride, visser le couvercle, puis rétablir le courant.
 

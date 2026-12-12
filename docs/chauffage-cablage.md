@@ -64,7 +64,7 @@ Le relais colle quand `IN1` est à 0 V, et il est relâché quand `IN1` est au m
                    │           GPIO21 ├────────────────► SDA
                    │                  │
                    │                  │                 Bouton rotatif KY-040
-                   │                  │                  +     (ne rien brancher)
+                   │              3V3 ├────────────────► +     (même borne que l'écran)
                    │              GND ├────────────────► GND
                    │           GPIO32 ├────────────────► CLK
                    │           GPIO33 ├────────────────► DT
@@ -88,18 +88,19 @@ Le module feu tricolore a ses résistances sur la carte : on le relie directemen
 | `GND` | Relais : `GND` du connecteur d'alimentation | Masse commune |
 | `GPIO25` / `26` / `27`, `GND` | Module feu tricolore : `R`, `Y`, `G`, `GND` | Quelques mA par LED, limités par les résistances du module |
 | `3V3`, `GND`, `GPIO21`, `GPIO22` | Écran : `VCC`, `GND`, `SDA`, `SCL` | Alimenter l'écran en 3,3 V : ses résistances de tirage ramènent alors SDA et SCL au 3,3 V de l'ESP32 |
-| `GND`, `GPIO32`, `GPIO33`, `GPIO14` | Bouton : `GND`, `CLK`, `DT`, `SW`. Le `+` reste libre | L'encodeur n'est qu'un jeu de contacts vers `GND`. Le `+` du KY-040 n'alimente que les résistances de tirage de sa carte ; les résistances internes de l'ESP32 (`INPUT_PULLUP`) les remplacent. Si le sens de rotation est inversé, échanger `CLK` et `DT` dans `climate.yaml` |
+| `3V3`, `GND`, `GPIO32`, `GPIO33`, `GPIO14` | Bouton : `+`, `GND`, `CLK`, `DT`, `SW` | L'encodeur n'est qu'un jeu de contacts vers `GND`. Le `+` du KY-040 alimente les résistances de tirage de 10 kΩ de sa carte, qui sont reliées entre elles par le `+`. **Le relier au 3V3, jamais au 5V** : l'ESP32 ne supporte pas 5 V sur ses entrées. Laissé libre, le `+` relierait `CLK` et `DT` par 20 kΩ : quand le contact met l'une à la masse, l'autre descend vers 1 V, une tension mal lue, et le sens de rotation n'est plus détecté. Pour savoir si la carte a ces résistances : mesurer à l'ohmmètre entre `CLK` et `DT`, rien de branché (environ 20 kΩ si elles existent). Les résistances internes de l'ESP32 (`INPUT_PULLUP`) restent actives en parallèle, sans effet gênant. Si le sens de rotation est inversé, échanger `CLK` et `DT` dans `climate.yaml` |
 
 Lire la sérigraphie du module : l'ordre des broches change selon les lots. La broche `VCC` du connecteur d'alimentation est celle du milieu, que le cavalier reliait à `JD-VCC`. Elle reste libre.
 
 **Raccordement sur l'adaptateur à borniers**, sans soudure. Chaque broche de l'ESP32 y est disponible deux fois : sur une prise femelle de la rangée extérieure, l'ESP32 occupant la rangée intérieure, et sur une borne à vis.
 
 - **Par défaut, un fil Dupont mâle-femelle** : le côté mâle dans la prise femelle de l'adaptateur, le côté femelle sur le picot du module.
-- **La borne à vis sert de deuxième point de connexion** quand deux fils partent de la même broche. Le fil y arrive dénudé sur 6 à 8 mm et serti dans un **embout simple** de 0,25 à 0,5 mm². Ne pas serrer la broche métallique d'un fil Dupont sous la vis : elle est trop fine et prend du jeu. Un embout double ne convient pas non plus : prévu pour 2 × 0,5 mm², il serre mal deux fils Dupont d'environ 0,15 mm².
+- **La borne à vis sert de deuxième point de connexion** quand plusieurs fils partent de la même broche. Le fil y arrive dénudé sur 6 à 8 mm et serti dans un **embout simple** de 0,25 à 0,5 mm². Ne pas serrer la broche métallique d'un fil Dupont sous la vis : elle est trop fine et prend du jeu.
+- **Deux fils sur la même borne à vis** (c'est le cas du `3V3`) : dénuder les deux fils, torsader leurs brins ensemble et les sertir dans **un seul embout simple** de 0,34 ou 0,5 mm². Deux fils Dupont font environ 0,3 mm² à eux deux et remplissent bien l'embout. Tirer sur chaque fil après serrage pour vérifier qu'il tient. Un embout double ne convient pas : prévu pour 2 × 0,5 mm², il serre mal deux fils Dupont d'environ 0,15 mm².
 
 | Broche de l'ESP32 | Prise Dupont | Borne à vis |
 |---|---|---|
-| `3V3` (une seule) | `VCC` du relais | `VCC` de l'écran |
+| `3V3` (une seule) | `VCC` du relais | `VCC` de l'écran et `+` du bouton, dans un même embout |
 | `5V` | `JD-VCC` du relais | — |
 | `GND`, côté cloison | `GND` du relais | `GND` du bouton |
 | `GND`, côté droit (deux broches) | `GND` du module LEDs sur l'une, `GND` de l'écran sur l'autre | — |

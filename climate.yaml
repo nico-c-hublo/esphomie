@@ -506,8 +506,10 @@ sensor:
     entity_category: diagnostic
 
   # Bouton rotatif (module KY-040 ou équivalent) : CLK = GPIO32, DT = GPIO33.
-  # Le « + » du module reste libre : les résistances de tirage internes suffisent.
-  # Si le sens est inversé, échanger les deux broches ici.
+  # Le « + » du module va au 3V3 (jamais au 5V) : ses résistances de tirage de
+  # 10 kΩ sont reliées entre elles par le « + ». Laissé libre, il relierait CLK
+  # et DT par 20 kΩ et fausserait la lecture. Les tirages internes restent en
+  # parallèle, sans effet gênant. Si le sens est inversé, échanger les deux broches ici.
   - platform: rotary_encoder
     id: knob
     internal: true

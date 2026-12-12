@@ -23,7 +23,7 @@ En 0.4.0, l'écran OLED SH1106 avait été retiré au profit des 3 LEDs : allum�
 | Ce qu'il montre | Demande de chauffe, connexion HA, Wi-Fi perdu, watchdog déclenché | 5 pages : accueil, pièces, historique 24 h, forçage, système (voir chauffage.md, « Écran et bouton rotatif ») |
 | Allumé | Toujours | Seulement après un geste sur le bouton, 30 s. Il ne reste pas assez allumé pour marquer. |
 | Boîtier | 3 trous de 8,4 mm en colonne et deux plots | Fenêtre de 31 × 16 mm avec 4 plots, et un trou de 7,4 mm avec deux plots pour le bouton |
-| Câblage | 3 fils et une masse | Bus I²C à 4 fils, et 4 fils pour le bouton |
+| Câblage | 3 fils et une masse | Bus I²C à 4 fils, et 5 fils pour le bouton |
 | Firmware | Inchangé | Polices stockées dans `fonts/`, plus de téléchargement à la compilation |
 
 Les LEDs restent la référence en cas de problème : elles ne dépendent ni de HA ni de l'écran. Pour un couvercle sans écran ni bouton, passer `oled = false` dans le modèle.
@@ -182,7 +182,8 @@ Conseil : imprimer d'abord le couvercle seul, puis un essai rapide du boîtier �
 | 2 | Vis M2 × 6 autotaraudeuses | Bouton, sur ses deux plots |
 | 1 | Bouton de 15 à 20 mm de diamètre, pour axe de 6 mm à méplat (en D) | Bouton. L'axe dépasse de 13 mm au-dessus du canon |
 | 14 | Fils Dupont mâle-femelle | Mâle dans les prises femelles de l'adaptateur, femelle sur les modules : module relais (4), module LEDs (4), écran (3) et bouton (3) |
-| 2 | Fils Dupont femelle, ou fils souples, avec un embout simple 0,25 à 0,5 mm² côté ESP32 | Sur les bornes à vis, deuxième fil d'une même broche : `3V3` vers `VCC` de l'écran, `GND` vers `GND` du bouton. Voir chauffage-cablage.md, « Raccordement sur l'adaptateur à borniers » |
+| 3 | Fils Dupont femelle, ou fils souples, dénudés côté ESP32 | Sur les bornes à vis, fils en plus d'une même broche : `3V3` vers `VCC` de l'écran et vers `+` du bouton, `GND` vers `GND` du bouton. Voir chauffage-cablage.md, « Raccordement sur l'adaptateur à borniers » |
+| 2 | Embouts simples : un de 0,34 ou 0,5 mm², un de 0,25 à 0,5 mm² | Le premier reçoit les deux fils du `3V3` (écran et bouton), torsadés ensemble. Le second, le fil `GND` du bouton |
 | 2 | Embouts de câblage 0,75 mm² | Fils souples 230 V, si câble H05VV-F |
 | 1 | Presse-étoupe M16 × 1,5 avec écrou (option `presse_etoupe`) | Câble 230 V apparent |
 
@@ -193,8 +194,8 @@ Conseil : imprimer d'abord le couvercle seul, puis un essai rapide du boîtier �
 3. **Module relais** : retirer le cavalier JD-VCC, puis visser le module borniers à gauche. Repérer lequel des deux borniers est **K1**, celui piloté par `IN1`.
 4. **Fils basse tension** : 4 fils par l'encoche de la cloison, selon le tableau de chauffage-cablage.md. Ce sont `3V3` vers `VCC`, `GPIO17` vers `IN1`, `5V` vers `JD-VCC` et `GND` vers `GND`.
 5. **Module LEDs** : engager ses 3 LEDs par l'intérieur dans les trous du couvercle, LED rouge en haut, et visser le pied de la carte sur ses deux plots avec les vis M2 × 6. Câbler `R` à GPIO25, `Y` à GPIO26, `G` à GPIO27 et `GND` à GND. Sur le module, les broches sont dans l'ordre `G`, `Y`, `R`, `GND` de gauche à droite, LEDs face à soi.
-6. **Écran** : retirer le film de protection, poser l'écran verre contre le couvercle, connecteur vers les LEDs, et le visser sur ses 4 plots avec les vis M2 × 4. Câbler `VCC` au 3V3, `GND`, `SDA` à GPIO21 et `SCL` à GPIO22.
-7. **Bouton rotatif** : passer son canon par l'intérieur, broches vers le haut du boîtier, l'ergot anti-rotation dans sa cuvette. Visser la carte sur ses deux plots avec les vis M2 × 6, puis serrer la rondelle et l'écrou côté face avant. Câbler `GND`, `CLK` à GPIO32, `DT` à GPIO33 et `SW` à GPIO14. Laisser le `+` libre (voir chauffage-cablage.md). Poser le bouton sur l'axe.
+6. **Écran** : retirer le film de protection, poser l'écran verre contre le couvercle, connecteur vers les LEDs, et le visser sur ses 4 plots avec les vis M2 × 4. Câbler `VCC` au 3V3, `GND`, `SDA` à GPIO21 et `SCL` à GPIO22. Le fil `VCC` va sur la borne à vis du 3V3 : attendre l'étape 7 pour le sertir avec le `+` du bouton.
+7. **Bouton rotatif** : passer son canon par l'intérieur, broches vers le haut du boîtier, l'ergot anti-rotation dans sa cuvette. Visser la carte sur ses deux plots avec les vis M2 × 6, puis serrer la rondelle et l'écrou côté face avant. Câbler `+` au 3V3, `GND`, `CLK` à GPIO32, `DT` à GPIO33 et `SW` à GPIO14. Le `+` partage la borne à vis du 3V3 avec l'écran : sertir les deux fils dans un même embout (voir chauffage-cablage.md). **Jamais le `+` au 5V.** Poser le bouton sur l'axe.
 8. **Essais sur table**, couvercle fermé et **sans aucun 230 V** : refaire les essais 1 à 3 de chauffage-cablage.md, au multimètre entre `COM` et `NO`.
 9. **Pose** : suivre la procédure de raccordement de chauffage-cablage.md, disjoncteur coupé. Fixer le boîtier par ses oreilles, la fente arrière face à la sortie des fils. Raccorder `COM` et `NO` de K1, serrer la bride, visser le couvercle, puis rétablir le courant.
 

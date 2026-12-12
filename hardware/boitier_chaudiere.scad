@@ -213,7 +213,11 @@ led_colors = ["red", "yellow", "green"];
 
 // Écran : entre la cloison et le module LEDs, en haut. Son connecteur (en haut)
 // tombe dans la marge haute, au-dessus de l'antenne et non de l'ESP32.
-oled_c = [(part_x0 + wall + post_d / 2 + led_mod_x - led_mod_w / 2) / 2,
+// Centré entre la cloison et le module LEDs, mais la fenêtre, chanfrein compris
+// (1,3 mm), garde 2 mm avec les légendes gravées à gauche des LEDs.
+led_label_w = 16;   // largeur de la plus longue légende, « Chauffe »
+oled_c = [min((part_x0 + wall + post_d / 2 + led_mod_x - led_mod_w / 2) / 2,
+              led_mod_x - led_d / 2 - 3 - led_label_w - 2 - 1.3 - oled_win[0] / 2),
           D - wall - fit - skirt_t - 0.5 - oled_pcb[1] / 2];
 oled_win_c = oled_c + [0, oled_win_dy];
 // Bouton rotatif : en bas à gauche, au-dessus des borniers de gauche. Sa carte

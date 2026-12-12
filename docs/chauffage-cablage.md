@@ -194,6 +194,7 @@ Firmware 0.5.0, ESPHome 2026.11.3, flashé par OTA. Bouton KY-040 câblé avec l
 | Le relais reste collé ou vibre quand il devrait être ouvert | Cavalier JD-VCC encore en place, avec `VCC` en 5 V |
 | Le relais colle mal en 3,3 V : LED du module faible, claquement aléatoire | Courant d'opto trop faible sur ce lot. Remplacer la résistance d'entrée de 1 kΩ (marquée `102`) par environ 470 Ω, ou piloter `IN1` par un transistor NPN |
 | L'ESP redémarre quand le relais colle | Chute de tension : chargeur USB trop faible ou câble trop long et fin |
+| L'ESP redémarre à chaque fermeture du relais, l'écran se fige (`I2C hardware timeout` au démarrage suivant), une mise à jour OTA est annulée (`OTA rollback detected`) | Alimentation par le port USB d'un ordinateur : il ne tient pas l'appel de courant de la bobine en plus de l'écran et des LEDs. Constaté le 12 décembre 2026 sur le port USB d'un Mac. Avec le chargeur USB, six fermetures sans un seul redémarrage. Pour lire le journal série, débrancher le relais (`JD-VCC`), ou couper la demande dans HA |
 
 ## Raccordement à la chaudière De Dietrich MS 24 BIC
 

@@ -92,14 +92,20 @@ Le module feu tricolore a ses résistances sur la carte : on le relie directemen
 
 Lire la sérigraphie du module : l'ordre des broches change selon les lots. La broche `VCC` du connecteur d'alimentation est celle du milieu, que le cavalier reliait à `JD-VCC`. Elle reste libre.
 
-**Partage des bornes d'alimentation**, sans soudure sur l'adaptateur à borniers : chaque borne accepte deux fils sertis dans un **embout double** (2 × 0,5 mm²).
+**Raccordement sur l'adaptateur à borniers**, sans soudure. Chaque broche de l'ESP32 y est disponible deux fois : sur une prise femelle de la rangée extérieure, l'ESP32 occupant la rangée intérieure, et sur une borne à vis.
 
-| Borne de l'ESP32 | Fils |
-|---|---|
-| `3V3` (une seule) | `VCC` du relais + `VCC` de l'écran : un embout double |
-| `5V` | `JD-VCC` du relais |
-| `GND`, côté cloison | `GND` du relais + `GND` du bouton |
-| `GND`, côté droit (deux bornes) | `GND` du module LEDs, `GND` de l'écran |
+- **Par défaut, un fil Dupont mâle-femelle** : le côté mâle dans la prise femelle de l'adaptateur, le côté femelle sur le picot du module.
+- **La borne à vis sert de deuxième point de connexion** quand deux fils partent de la même broche. Le fil y arrive dénudé sur 6 à 8 mm et serti dans un **embout simple** de 0,25 à 0,5 mm². Ne pas serrer la broche métallique d'un fil Dupont sous la vis : elle est trop fine et prend du jeu. Un embout double ne convient pas non plus : prévu pour 2 × 0,5 mm², il serre mal deux fils Dupont d'environ 0,15 mm².
+
+| Broche de l'ESP32 | Prise Dupont | Borne à vis |
+|---|---|---|
+| `3V3` (une seule) | `VCC` du relais | `VCC` de l'écran |
+| `5V` | `JD-VCC` du relais | — |
+| `GND`, côté cloison | `GND` du relais | `GND` du bouton |
+| `GND`, côté droit (deux broches) | `GND` du module LEDs sur l'une, `GND` de l'écran sur l'autre | — |
+| Toutes les autres | Un fil chacune | — |
+
+Avant de câbler, vérifier au multimètre, en mode continuité, que la prise femelle et la borne à vis d'une même broche sont bien reliées. Un connecteur Dupont tient moins bien qu'une vis : une fois le câblage validé, bloquer les connecteurs par un point de colle chaude, surtout `GPIO17` et l'alimentation du relais.
 
 ### Repérage sur la carte (DevKit v4, 38 broches)
 
@@ -107,20 +113,20 @@ Carte vue de dessus, antenne en haut, prise USB en bas. Les broches utilisées s
 
 ```
             ┌───── antenne ─────┐
-   3V3      │ 1              38 │  GND
+   3V3      │ 1              38 │  GND         ← GND LEDs ou écran
      EN     │                   │  GPIO23
      VP 36  │                   │  GPIO22      → écran SCL
      VN 39  │                   │  TX 1
      34     │                   │  RX 3
      35     │                   │  GPIO21      → écran SDA
- GPIO32     │  → bouton CLK     │  GND    
+ GPIO32     │  → bouton CLK     │  GND         ← GND LEDs ou écran
  GPIO33     │  → bouton DT      │  19
  GPIO25     │  → LED rouge      │  18
  GPIO26     │  → LED jaune      │  5
  GPIO27     │  → LED verte      │  GPIO17      → relais IN1
  GPIO14     │  → bouton SW      │  16
      12     │                   │  4
-   GND      │  ← GND des LEDs   │  0
+   GND      │  ← relais, bouton │  0
      13     │                   │  2
      D2     │                   │  15
      D3     │                   │  D1
@@ -129,7 +135,7 @@ Carte vue de dessus, antenne en haut, prise USB en bas. Les broches utilisées s
             └────── USB ────────┘
 ```
 
-GPIO25, 26 et 27 sont côte à côte, avec un GND juste en dessous : c'est pratique pour les LEDs. Le bouton rotatif prend les broches voisines, GPIO32, 33 et 14, toutes du côté de la cloison. GPIO34 à 39 ont été écartées : elles n'ont pas de résistance de tirage interne. GPIO14 émet quelques impulsions au démarrage, sans effet sur une entrée de bouton. L'écran garde ses broches I²C d'origine, GPIO21 et 22, sur l'autre rangée. Les noms sont sérigraphiés sur la carte, et ils font foi si un lot diffère.
+GPIO25, 26 et 27 sont côte à côte. Le GND juste en dessous sert au relais et au bouton ; les LEDs et l'écran prennent les deux GND du côté droit. Le bouton rotatif prend les broches voisines, GPIO32, 33 et 14, toutes du côté de la cloison. GPIO34 à 39 ont été écartées : elles n'ont pas de résistance de tirage interne. GPIO14 émet quelques impulsions au démarrage, sans effet sur une entrée de bouton. L'écran garde ses broches I²C d'origine, GPIO21 et 22, sur l'autre rangée. Les noms sont sérigraphiés sur la carte, et ils font foi si un lot diffère.
 
 Ce plan a été vérifié le 8 décembre 2026 avec deux sources : le [plan de brochage AZ-Delivery](https://cdn.shopify.com/s/files/1/1509/1638/files/ESP32_devKitCV4_datasheet.pdf) (p. 4) et les tableaux J2/J3 du [guide Espressif ESP32-DevKitC V4](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/user_guide.html). La fiche AZ-Delivery limite le courant à 10 mA par GPIO : c'est largement suffisant pour les LEDs (quelques mA) et pour l'entrée de l'optocoupleur (environ 1 mA).
 

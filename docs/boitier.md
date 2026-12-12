@@ -42,7 +42,7 @@ Les deux cartes disponibles :
 
 **Recommandé : l'adaptateur à borniers.** Tout se visse ou s'enfiche, rien n'est à souder, et on peut changer l'ESP32 sans outil. La plaque pastillée donne un boîtier plus compact, au prix d'une demi-heure de soudure.
 
-L'adaptateur a deux rangées de connecteurs femelles de chaque côté. Le DevKit v4 s'enfiche dans les deux rangées **écartées de 25,4 mm**, a priori les deux intérieures : vérifier à la règle avant d'enficher.
+L'adaptateur a deux rangées de connecteurs femelles de chaque côté. Le DevKit v4 s'enfiche dans les deux rangées **écartées de 25,4 mm**, a priori les deux intérieures : vérifier à la règle avant d'enficher. Les rangées extérieures restent libres : leurs prises femelles reçoivent les fils Dupont (voir chauffage-cablage.md, « Raccordement sur l'adaptateur à borniers »).
 
 Dans le boîtier, l'adaptateur est posé **borniers à gauche et à droite**, l'ESP32 debout avec l'antenne en haut et la prise USB en bas :
 
@@ -181,9 +181,8 @@ Conseil : imprimer d'abord le couvercle seul, puis un essai rapide du boîtier �
 | 1 | Module bouton rotatif KY-040, avec son écrou M7 et sa rondelle | Bouton |
 | 2 | Vis M2 × 6 autotaraudeuses | Bouton, sur ses deux plots |
 | 1 | Bouton de 15 à 20 mm de diamètre, pour axe de 6 mm à méplat (en D) | Bouton. L'axe dépasse de 13 mm au-dessus du canon |
-| 12 | Fils Dupont femelle, ou fils souples | Liaison ESP32 ↔ module LEDs (4), écran (4) et bouton (4, le `+` reste libre) |
-| 2 | Embouts de câblage doubles 2 × 0,5 mm² | Deux fils dans une même borne : `3V3` (relais + écran) et `GND` (relais + bouton). Voir chauffage-cablage.md, « Partage des bornes d'alimentation » |
-| 4 | Fils Dupont femelle, ou fils souples | Liaison ESP32 ↔ module relais |
+| 14 | Fils Dupont mâle-femelle | Mâle dans les prises femelles de l'adaptateur, femelle sur les modules : module relais (4), module LEDs (4), écran (3) et bouton (3) |
+| 2 | Fils Dupont femelle, ou fils souples, avec un embout simple 0,25 à 0,5 mm² côté ESP32 | Sur les bornes à vis, deuxième fil d'une même broche : `3V3` vers `VCC` de l'écran, `GND` vers `GND` du bouton. Voir chauffage-cablage.md, « Raccordement sur l'adaptateur à borniers » |
 | 2 | Embouts de câblage 0,75 mm² | Fils souples 230 V, si câble H05VV-F |
 | 1 | Presse-étoupe M16 × 1,5 avec écrou (option `presse_etoupe`) | Câble 230 V apparent |
 

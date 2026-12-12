@@ -176,6 +176,15 @@ Firmware 0.3.0, ESPHome 2026.11.2. Les commandes ont été envoyées depuis un M
 | Coupure du Wi-Fi | Non testé |
 | Durée (nuit du 8 au 9 déc.) | ✅ Package HA installé, demande simulée par `input_boolean.vtherm_demande_chaudiere`. Relais fermé sans interruption de 23:56 à 09:42 (9 h 45) : les confirmations toutes les 5 min ont empêché le watchdog de se déclencher. Aucune perte de connexion avec HA. Compteur de temps de chauffe juste, et remis à zéro à minuit. |
 
+### Résultats du 12 décembre 2026
+
+Firmware 0.5.0, ESPHome 2026.11.3, flashé par OTA. Bouton KY-040 câblé avec le `+` au 3V3.
+
+| Essai | Résultat |
+|---|---|
+| Rotation du bouton | ✅ Chaque cran change de page, avec `resolution: 1` et `CLK` sur GPIO32, `DT` sur GPIO33 |
+| Appui sur le bouton (défilement des pièces, forçage) | Non testé |
+
 ### Dépannage
 
 | Symptôme | Cause probable |

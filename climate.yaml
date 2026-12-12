@@ -84,6 +84,16 @@ globals:
     type: uint32_t
     restore_value: no
     initial_value: "0"
+  # Redessin demandé par le bouton, et heure du dernier dessin (voir l'intervalle
+  # de l'écran)
+  - id: ui_dirty
+    type: bool
+    restore_value: no
+    initial_value: "true"
+  - id: ui_last_draw_ms
+    type: uint32_t
+    restore_value: no
+    initial_value: "0"
 
   # Historique 24 h pour la page « Historique » : 128 points de 675 s (une colonne
   # de pixels chacun). Température moyenne en dixièmes de °C (INT16_MIN = pas de
@@ -191,21 +201,31 @@ interval:
           id(led_yellow).set_state(yellow);
           id(led_green).set_state(green);
 
-  # Écran : rafraîchi tant qu'il est allumé, éteint après ${screen_timeout_s} s
-  # sans action. Un OLED qui affiche une image fixe 24 h/24 marque en quelques mois.
-  - interval: 500ms
+  # Écran : seul endroit qui le dessine. Redessiné toutes les 500 ms tant qu'il est
+  # allumé, ou au plus 100 ms après une action sur le bouton. Un dessin coûte
+  # 200 à 350 ms : fait dans le bouton, il bloquait la lecture de l'encodeur à
+  # chaque cran ; ici, plusieurs crans rapides ne donnent qu'un dessin.
+  # Éteint après ${screen_timeout_s} s sans action : un OLED qui affiche une image
+  # fixe 24 h/24 marque en quelques mois.
+  - interval: 100ms
     then:
       # Un écran absent au démarrage est marqué « failed » et n'a pas de tampon
       # d'image : l'appeler planterait l'ESP. Les LEDs continuent sans lui.
       - lambda: |-
           if (!id(ui_on) || id(screen).is_failed()) return;
-          if (millis() - id(ui_last_input_ms) > ${screen_timeout_s} * 1000UL) {
+          const uint32_t now = millis();
+          if (now - id(ui_last_input_ms) > ${screen_timeout_s} * 1000UL) {
             id(ui_on) = false;
             id(ui_page) = 0;
             id(screen).turn_off();
             return;
           }
+          if (!id(ui_dirty) && now - id(ui_last_draw_ms) < 500) return;
+          id(ui_dirty) = false;
+          id(ui_last_draw_ms) = now;
           id(screen).update();
+          // Rallumé après le dessin : l'écran ne remontre pas l'ancienne image
+          if (!id(screen).is_on()) id(screen).turn_on();
 
   # Historique : un point toutes les 45 × 15 s = 675 s, soit 128 points en 24 h.
   - interval: 15s
@@ -226,18 +246,18 @@ interval:
 
 # Action sur le bouton rotatif. sens : +1 / -1 = rotation, 0 = appui.
 # Le premier geste ne fait que rallumer l'écran, sur la page Accueil.
+# Ne touche pas à l'écran : l'intervalle de l'écran le dessine et le rallume.
 script:
   - id: ui_input
     parameters:
       sens: int
     then:
       - lambda: |-
-          if (id(screen).is_failed()) return;   // voir l'intervalle de l'écran
           id(ui_last_input_ms) = millis();
+          id(ui_dirty) = true;
           if (!id(ui_on)) {
             id(ui_on) = true;
             id(ui_page) = 0;
-            id(screen).turn_on();
           } else if (sens != 0) {
             id(ui_page) = (id(ui_page) + sens + 5) % 5;
             id(ui_scroll) = 0;
@@ -246,7 +266,6 @@ script:
           } else if (id(ui_page) != 3) {
             id(ui_page) = 0;        // l'appui sur la page Forçage est traité à part
           }
-          id(screen).update();
 
 # Écran SH1106 1,3" en I²C (adresse 0x3C, vérifiée le 8 déc. 2026).
 i2c:

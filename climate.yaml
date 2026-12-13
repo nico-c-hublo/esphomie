@@ -13,10 +13,11 @@
 #         (−73 dBm), l'ESP restait associé à la box mais ne répondait plus.
 # 0.5.2 : l'écran affiche la progression d'une mise à jour par le Wi-Fi.
 # 0.5.3 : la page Forçage affiche « Refusé par HA » si l'appui reste sans effet.
+# 0.5.4 : noms des entités de la chaudière centrale tels que VTherm 12 les crée.
 
 substitutions:
   watchdog_timeout_min: "15"
-  version: "0.5.3"
+  version: "0.5.4"
   # L'écran s'éteint après ce délai sans action sur le bouton (usure de l'OLED)
   screen_timeout_s: "30"
 
@@ -666,11 +667,11 @@ sensor:
   - platform: homeassistant
     id: ha_puissance
     internal: true
-    entity_id: sensor.total_power_active_for_boiler
+    entity_id: sensor.central_configuration_total_active_power_for_boiler
   - platform: homeassistant
     id: ha_seuil
     internal: true
-    entity_id: number.boiler_power_activation_threshold
+    entity_id: number.central_configuration_power_activation_threshold
   - platform: homeassistant
     id: ha_temps_chauffe
     internal: true

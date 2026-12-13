@@ -103,6 +103,9 @@ views:
           - type: tile
             entity: binary_sensor.chauffage_nuit
             name: Nuit en cours
+            state_content:
+              - state
+              - fin
           - type: tile
             entity: input_datetime.chauffage_nuit_debut
             name: Début de la nuit
@@ -114,6 +117,14 @@ views:
           - type: tile
             entity: input_datetime.chauffage_reveil_weekend
             name: Réveil week-end
+          - type: tile
+            entity: input_number.chauffage_anticipation_reveil
+            name: Anticipation du réveil
+            features:
+              - type: numeric-input
+                style: buttons
+            grid_options:
+              columns: 12
           - type: heading
             heading: Températures des presets
             heading_style: subtitle

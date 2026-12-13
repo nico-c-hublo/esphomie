@@ -176,6 +176,8 @@ VTherm allume la chaudière dès qu'un des deux seuils est atteint, et un seuil 
 
 **Parents** : VTherm créée le 13 décembre 2026 au soir. Le SNZB-02P d'origine est perdu (renommé `temperature_parents_lost`). La sonde est désormais le TH01 `0x00124b00251372e7`, qui ne publiait plus depuis le 8 décembre : il s'annonçait sur le réseau sans envoyer de mesures. Il a fallu le supprimer de force dans zigbee2mqtt, redémarrer zigbee2mqtt et le réappairer. Au renommage, cocher « mettre à jour l'identifiant de l'entité HA », sinon les entités gardent le nom en `0x…`.
 
+**Ne pas garder une sonde en main avant de l'appairer.** Le TH01 a d'abord envoyé 27 °C, puis sa mesure est redescendue d'environ 4 °C en 30 min. La détection automatique de fenêtre de VTherm a pris cette baisse pour une fenêtre ouverte et a passé Parents en hors-gel (7 °C, motif `hvac_off_window_detection`). Recharger l'entrée VTherm ne remet pas cet état à zéro, car il est restauré. Pour en sortir : `versatile_thermostat.set_window_bypass` avec `window_bypass: true` sur la VTherm, puis le remettre à `false` une fois que la sonde a publié une température stable ou en hausse.
+
 **Une VTherm neuve démarre arrêtée et éteint ses têtes** (consigne 5 °C). La passer aussitôt en chauffage, preset confort.
 
 > **v12.0** : la fonction « Follow underlying temp change » a été retirée du cœur. Une consigne réglée à la main sur une tête n'est plus reprise par VTherm, qui réapplique la sienne. Pour retrouver ce comportement, installer le plugin [VTherm Follow device changes](https://www.versatile-thermostat.org/fr/plugins/#jmcollin78/vtherm_follow_device_changes).
@@ -236,14 +238,18 @@ Installer un planificateur, par exemple **Smart Heating Schedule** (dépôt HACS
 
 ## Évolutions possibles
 
-- **Détecteurs d'ouverture des fenêtres** : la plupart des fenêtres en ont un, mais ils n'ont sans doute jamais été associés au nouveau réseau Zigbee. Pour les utiliser :
-  1. les réappairer dans zigbee2mqtt : « Permit join », puis le bouton ou la procédure de réinitialisation propre à chaque modèle ;
+### Prochaine itération
+
+- **Détecteurs d'ouverture des fenêtres**. La détection automatique a déjà donné un faux positif : le 13 décembre 2026, elle a mis Parents en hors-gel parce qu'une sonde fraîchement appairée refroidissait (voir « Parents » au §3). La plupart des fenêtres ont un détecteur, mais ils ne sont pas en service depuis de nombreux mois : ils sont sans doute hors du nouveau réseau Zigbee, et peut-être sans pile. Pour les utiliser :
+  1. changer leurs piles, puis les réappairer dans zigbee2mqtt : « Permit join », puis le bouton ou la procédure de réinitialisation propre à chaque modèle ;
   2. les nommer par pièce et par fenêtre ;
   3. faire un groupe de capteurs binaires par pièce si elle a plusieurs fenêtres ;
   4. renseigner ce groupe dans chaque VTherm, avec un délai d'environ 30 s et l'action hors-gel ;
   5. désactiver alors la détection automatique.
 
   La détection devient immédiate et fiable, au lieu de prendre plusieurs minutes.
+
+### Plus tard
 
 - **Secours local** : ajouter une sonde DS18B20 sur l'ESP et un `climate: thermostat` ESPHome hors-gel à environ 12 °C, actif seulement quand l'API HA est déconnectée.
 - **Forçage local sans HA** : l'écran ne peut forcer la chaudière qu'à travers HA. Un forçage local, utilisable quand HA est en panne, contournerait le watchdog : il faudrait au minimum le limiter à 30 min.

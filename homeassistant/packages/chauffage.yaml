@@ -70,6 +70,18 @@ input_number:
 
 template:
   - sensor:
+      # Température extérieure pour la configuration centrale de VTherm, qui
+      # en exige une (auto-TPI, coefficient extérieur). Faute de sonde
+      # dehors, elle vient de la météo.
+      - name: "Température extérieure"
+        unique_id: temperature_exterieure_meteo
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        icon: mdi:home-thermometer-outline
+        state: "{{ state_attr('weather.forecast_maison', 'temperature') }}"
+        availability: "{{ state_attr('weather.forecast_maison', 'temperature') is number }}"
+
       # Plus grand écart « consigne − température » parmi les pièces reliées
       # à la chaudière. 0 si toutes les pièces sont à leur consigne.
       - name: "Chauffage déficit max"
@@ -123,7 +135,7 @@ template:
           {{ (ns.l | sum / ns.l | count) | round(1) if ns.l else none }}
 
       # Nombre de pièces (VTherm) en chauffe. À ne pas confondre avec
-      # sensor.nb_device_active_for_boiler, qui compte les têtes.
+      # sensor.central_configuration_number_of_active_devices_for_boiler, qui compte les têtes.
       - name: "Chauffage pièces en demande"
         unique_id: chauffage_pieces_en_demande
         state_class: measurement

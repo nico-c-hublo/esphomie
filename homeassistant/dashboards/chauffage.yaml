@@ -193,8 +193,8 @@ views:
               - temperature
             grid_options:
               columns: 6
-          # Salon, entrée, cuisine : vanne pilotée par VTherm (trv_mode 1),
-          # position commandée de 0 à 255. Les autres : demande calculée par la tête.
+          # Vanne pilotée par VTherm (têtes en trv_mode 1) : position
+          # commandée, de 0 (fermée) à 255 (ouverte).
           - &vanne
             type: tile
             entity: number.radiateur_salon_valve_position
@@ -207,17 +207,17 @@ views:
           - {<<: *tete, entity: climate.radiateur_cuisine, name: Cuisine}
           - {<<: *vanne, entity: number.radiateur_cuisine_valve_position}
           - {<<: *tete, entity: climate.radiateur_etage1_escalier, name: Étage 1 escalier}
-          - {<<: *vanne, entity: sensor.radiateur_etage1_escalier_pi_heating_demand, name: Vanne}
+          - {<<: *vanne, entity: number.radiateur_etage1_escalier_valve_position}
           - {<<: *tete, entity: climate.radiateur_etage1_fenetre, name: Étage 1 fenêtre}
-          - {<<: *vanne, entity: sensor.radiateur_etage1_fenetre_pi_heating_demand, name: Vanne}
+          - {<<: *vanne, entity: number.radiateur_etage1_fenetre_valve_position}
           - {<<: *tete, entity: climate.radiateur_alienor, name: Aliénor}
-          - {<<: *vanne, entity: sensor.radiateur_alienor_pi_heating_demand, name: Vanne}
+          - {<<: *vanne, entity: number.radiateur_alienor_valve_position}
           - {<<: *tete, entity: climate.radiateur_louison, name: Louison}
-          - {<<: *vanne, entity: sensor.radiateur_louison_pi_heating_demand, name: Vanne}
+          - {<<: *vanne, entity: number.radiateur_louison_valve_position}
           - {<<: *tete, entity: climate.radiateur_parents_nico, name: Parents Nico}
-          - {<<: *vanne, entity: sensor.radiateur_parents_nico_pi_heating_demand, name: Vanne}
+          - {<<: *vanne, entity: number.radiateur_parents_nico_valve_position}
           - {<<: *tete, entity: climate.radiateur_parents_caro, name: Parents Caro}
-          - {<<: *vanne, entity: sensor.radiateur_parents_caro_pi_heating_demand, name: Vanne}
+          - {<<: *vanne, entity: number.radiateur_parents_caro_valve_position}
           - type: entities
             title: Piles
             state_color: true
@@ -300,7 +300,7 @@ views:
               - entity: sensor.chauffage_pieces_en_demande
                 name: Pièces en chauffe
           - type: history-graph
-            title: Vannes pilotées par VTherm (position 0–255)
+            title: Ouverture des vannes (position 0–255)
             hours_to_show: 24
             grid_options:
               columns: full
@@ -311,23 +311,17 @@ views:
                 name: Entrée
               - entity: number.radiateur_cuisine_valve_position
                 name: Cuisine
-          - type: history-graph
-            title: Demande des têtes autonomes
-            hours_to_show: 24
-            grid_options:
-              columns: full
-            entities:
-              - entity: sensor.radiateur_etage1_escalier_pi_heating_demand
+              - entity: number.radiateur_etage1_escalier_valve_position
                 name: Étage 1 escalier
-              - entity: sensor.radiateur_etage1_fenetre_pi_heating_demand
+              - entity: number.radiateur_etage1_fenetre_valve_position
                 name: Étage 1 fenêtre
-              - entity: sensor.radiateur_alienor_pi_heating_demand
+              - entity: number.radiateur_alienor_valve_position
                 name: Aliénor
-              - entity: sensor.radiateur_louison_pi_heating_demand
+              - entity: number.radiateur_louison_valve_position
                 name: Louison
-              - entity: sensor.radiateur_parents_nico_pi_heating_demand
+              - entity: number.radiateur_parents_nico_valve_position
                 name: Parents Nico
-              - entity: sensor.radiateur_parents_caro_pi_heating_demand
+              - entity: number.radiateur_parents_caro_valve_position
                 name: Parents Caro
 
       # Un graphique par pièce : température, consigne et plages de chauffe

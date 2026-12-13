@@ -481,9 +481,15 @@ automation:
         - number.radiateur_salon_valve_position
         - number.radiateur_entree_valve_position
         - number.radiateur_cuisine_valve_position
-    conditions:
-      - "{{ vannes | select('is_state', 'unknown') | list | count > 0 }}"
+        - number.radiateur_etage1_escalier_valve_position
+        - number.radiateur_etage1_fenetre_valve_position
+        - number.radiateur_alienor_valve_position
+        - number.radiateur_louison_valve_position
+        - number.radiateur_parents_nico_valve_position
+        - number.radiateur_parents_caro_valve_position
     actions:
+      # Au démarrage, les entités MQTT n'existent pas encore : attendre
+      # avant de regarder lesquelles sont inconnues.
       - delay: "{{ '00:01:00' if trigger.platform == 'homeassistant' else '00:00:00' }}"
       - condition: template
         value_template: "{{ vannes | select('is_state', 'unknown') | list | count > 0 }}"

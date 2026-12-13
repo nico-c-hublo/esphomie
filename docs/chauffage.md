@@ -54,9 +54,9 @@
    ```
    L'ancienne version réutilisait la clé `alarm_panel_encrypt_key`. Chaque appareil doit avoir sa propre clé.
 2. Câblage : voir **[chauffage-cablage.md](chauffage-cablage.md)**, avec le schéma, les essais sur table et le dépannage. Boîtier à imprimer : **[boitier.md](boitier.md)**. Le module relais 2 canaux est utilisé avec le cavalier JD-VCC retiré. Côté chaudière, utiliser le contact **NO** (normalement ouvert) du relais sur le bornier « thermostat d'ambiance ». Si l'ESP est hors tension, la chaudière ne reçoit alors pas de demande. Vérifier que le relais supporte la tension du bornier : souvent basse tension, mais parfois 230 V.
-3. Flasher : `esphome run climate.yaml`. La version 0.4.0 compilait avec ESPHome 2026.11.2. **La 0.5.0, celle de l'écran, n'a pas encore été compilée** : la valider avec `esphome config climate.yaml` puis `esphome compile climate.yaml`.
+3. Flasher : `esphome run climate.yaml`, ou par le Wi-Fi depuis le Mac sans installer ESPHome : `uvx --from esphome esphome run climate.yaml --device 192.168.1.94`. La 0.5.2 compile avec ESPHome 2026.11.3. Pendant une mise à jour par le Wi-Fi, l'écran se rallume et affiche la progression, puis « Redémarrage... ». Ne pas débrancher l'ESP à ce moment-là. En cas d'échec, il affiche « Mise à jour échouée » pendant 10 s, et l'ancienne version reste en place.
 4. Dans HA, l'appareil « Chaudière » expose `switch.chaudiere_demande_de_chauffe` : c'est l'identifiant attendu, à vérifier après l'adoption de l'appareil.
-5. Pour la page « Forçage » de l'écran : dans HA, *Paramètres → Appareils et services → ESPHome → Chaudière → Configurer*, cocher **« Autoriser l'appareil à effectuer des actions Home Assistant »**. Sans cela, l'appui sur le bouton ne fait rien.
+5. Pour la page « Forçage » de l'écran : dans HA, *Paramètres → Appareils et services → ESPHome → Chaudière → Configurer*, cocher **« Autoriser l'appareil à effectuer des actions Home Assistant »**. Sans cela, l'appui sur le bouton ne fait rien : HA refuse l'action, et son journal affiche `Service call input_boolean.toggle … rejected`. L'écran, lui, n'indique rien. Option activée le 13 décembre 2026, avec « Subscribe to logs from the device », qui recopie le journal de l'ESP dans celui de HA.
 
 Comportement :
 - Le relais est toujours ouvert au démarrage (`restore_mode: ALWAYS_OFF`).

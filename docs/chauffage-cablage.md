@@ -7,7 +7,7 @@ Complète [chauffage.md](chauffage.md), § « 1. ESP32 ». Rédigé le 8 décemb
 | Élément | Référence | Rôle |
 |---|---|---|
 | ESP32 | AZ-Delivery DevKit v4 (ESP32-WROOM-32) | `board: az-delivery-devkit-v4` |
-| Module relais | Yizhet 2 canaux 5 V avec optocoupleurs : relais Songle SRD-05VDC-SL-C, cavalier JD-VCC, **déclenchement au niveau bas** | Contact sec vers la chaudière. Seul le canal 1 sert. |
+| Module relais | Yizhet 2 canaux 5 V avec optocoupleurs : relais Songle SRD-05VDC-SL-C, cavalier JD-VCC (sérigraphié `RY-VCC` sur ce lot), **déclenchement au niveau bas** | Contact sec vers la chaudière. Seul le canal 1 sert. |
 | LEDs | Module « feu tricolore » : LEDs rouge, jaune et verte sur une carte, résistances intégrées, broches `R`, `Y`, `G`, `GND` | État permanent (voir chauffage.md) |
 | Écran | OLED SH1106 1,3" 128 × 64, I²C, adresse `0x3C` | Détail à la demande, éteint par défaut |
 | Bouton rotatif | Module KY-040 (encodeur EC11 avec poussoir) | Réveille l'écran, change de page, forçage |
@@ -90,9 +90,11 @@ Le module feu tricolore a ses résistances sur la carte : on le relie directemen
 | `3V3`, `GND`, `GPIO21`, `GPIO22` | Écran : `VCC`, `GND`, `SDA`, `SCL` | Alimenter l'écran en 3,3 V : ses résistances de tirage ramènent alors SDA et SCL au 3,3 V de l'ESP32 |
 | `3V3`, `GND`, `GPIO32`, `GPIO33`, `GPIO14` | Bouton : `+`, `GND`, `CLK`, `DT`, `SW` | L'encodeur n'est qu'un jeu de contacts vers `GND`. Le `+` du KY-040 alimente les résistances de tirage de 10 kΩ de sa carte, qui sont reliées entre elles par le `+`. **Le relier au 3V3, jamais au 5V** : l'ESP32 ne supporte pas 5 V sur ses entrées. Laissé libre, le `+` relierait `CLK` et `DT` par 20 kΩ : quand le contact met l'une à la masse, l'autre descend vers 1 V, une tension mal lue, et le sens de rotation n'est plus détecté. Pour savoir si la carte a ces résistances : mesurer à l'ohmmètre entre `CLK` et `DT`, rien de branché (environ 20 kΩ si elles existent). Les résistances internes de l'ESP32 (`INPUT_PULLUP`) restent actives en parallèle, sans effet gênant. Si le sens de rotation est inversé, échanger `CLK` et `DT` dans `climate.yaml` |
 
-Lire la sérigraphie du module : l'ordre des broches change selon les lots. La broche `VCC` du connecteur d'alimentation est celle du milieu, que le cavalier reliait à `JD-VCC`. Elle reste libre.
+Lire la sérigraphie du module : l'ordre et le nom des broches changent selon les lots. Sur le module installé, `JD-VCC` est sérigraphié **`RY-VCC`**. Ses deux connecteurs portent `RY-VCC`, `VCC`, `GND` pour l'alimentation, et `GND`, `IN1`, `IN2`, `VCC` pour la commande. La broche `VCC` du connecteur d'alimentation est celle du milieu, que le cavalier reliait à `JD-VCC`. Elle reste libre : c'est le même conducteur que le `VCC` de commande. Un 5 V branché là au lieu de `RY-VCC` laisserait la bobine sans courant et enverrait du 5 V sur le `3V3` de l'ESP.
 
 **Raccordement sur l'adaptateur à borniers**, sans soudure. Chaque broche de l'ESP32 y est disponible deux fois : sur une prise femelle de la rangée extérieure, l'ESP32 occupant la rangée intérieure, et sur une borne à vis.
+
+> **Se fier aux noms gravés à côté des pattes de l'ESP32, pas à la sérigraphie de l'adaptateur.** Celle de l'adaptateur ne correspond pas aux broches de l'ESP. Le 13 décembre 2026, en suivant l'adaptateur, le `GND` du relais s'est retrouvé sur `CMD`, la ligne de la mémoire flash, juste à côté du `5V`. Résultat : relais qui bourdonne et ESP qui redémarre (voir le dépannage). Après chaque recâblage, vérifier chaque fil au multimètre, en mode continuité, jusqu'à la patte de l'ESP.
 
 - **Par défaut, un fil Dupont mâle-femelle** : le côté mâle dans la prise femelle de l'adaptateur, le côté femelle sur le picot du module.
 - **La borne à vis sert de deuxième point de connexion** quand plusieurs fils partent de la même broche. Le fil y arrive dénudé sur 6 à 8 mm et serti dans un **embout simple** de 0,25 à 0,5 mm². Ne pas serrer la broche métallique d'un fil Dupont sous la vis : elle est trop fine et prend du jeu.
@@ -185,6 +187,20 @@ Firmware 0.5.0, ESPHome 2026.11.3, flashé par OTA. Bouton KY-040 câblé avec l
 | Rotation du bouton | ✅ Chaque cran change de page, avec `resolution: 1` et `CLK` sur GPIO32, `DT` sur GPIO33 |
 | Appui sur le bouton (défilement des pièces, forçage) | Non testé |
 
+### Résultats du 13 décembre 2026 : raccordement à la chaudière
+
+Firmware 0.5.0, puis 0.5.1 et 0.5.2, ESPHome 2026.11.3. Les fils de l'ancien thermostat sont sur K1 : le marron sur `COM`, le bleu sur `NO` (voir le relevé plus bas).
+
+| Essai | Résultat |
+|---|---|
+| Premier essai, ESP sur un bloc d'alimentation autonome | ❌ Relais fermé, LED jaune allumée, mais **bourdonnement continu** dans le boîtier, qui s'arrête dès que le relais s'ouvre. Relais coupé par sécurité. Cause : `GND` du relais sur la broche `CMD` de l'ESP (voir le dépannage) |
+| Même câblage, sur un bon chargeur USB-C | ❌ L'ESP redémarre à chaque fermeture de K1. K2 bourdonne sans redémarrage |
+| `GND` du relais remis sur une broche `GND` de l'ESP | ✅ Clac net, plus de bruit, pas de redémarrage |
+| Wi-Fi sur place | ⚠️ −64 à −73 dBm, contre −57 sur table. En 0.5.0, l'ESP est devenu injoignable au bout de quelques minutes, LED verte clignotante. En 0.5.1, avec `power_save_mode: none` : pas de nouvelle perte constatée pendant le suivi |
+| Mise à jour par le Wi-Fi (0.5.2) | ✅ L'écran affiche la progression puis « Redémarrage... ». Envoi en 10 à 21 s |
+| Appui sur la page Forçage | ❌ Puis ✅ : refusé par HA tant que l'option « Autoriser l'appareil à effectuer des actions Home Assistant » n'était pas cochée |
+| Première chauffe, par le forçage | ✅ Relais fermé à 18:31:08, la chaudière démarre, aucun bruit dans le boîtier |
+
 ### Dépannage
 
 | Symptôme | Cause probable |
@@ -194,6 +210,9 @@ Firmware 0.5.0, ESPHome 2026.11.3, flashé par OTA. Bouton KY-040 câblé avec l
 | Le relais reste collé ou vibre quand il devrait être ouvert | Cavalier JD-VCC encore en place, avec `VCC` en 5 V |
 | Le relais colle mal en 3,3 V : LED du module faible, claquement aléatoire | Courant d'opto trop faible sur ce lot. Remplacer la résistance d'entrée de 1 kΩ (marquée `102`) par environ 470 Ω, ou piloter `IN1` par un transistor NPN |
 | L'ESP redémarre quand le relais colle | Chute de tension : chargeur USB trop faible ou câble trop long et fin |
+| Le relais bourdonne au lieu de claquer, le bruit s'arrête quand il s'ouvre ; ou l'ESP redémarre dès que le relais est commandé, même sur un bon chargeur | `GND` du relais sur la broche `CMD` de l'ESP au lieu d'un `GND`. Le courant de la bobine repart par la ligne de la mémoire flash : il est haché, d'où le bourdonnement, et il perturbe la lecture du programme, d'où les redémarrages. Constaté le 13 décembre 2026, en suivant la sérigraphie de l'adaptateur. Vérifier au multimètre, en mode continuité, que le `GND` du relais va à une patte `GND` de l'ESP |
+| LED verte qui clignote lentement, ESP introuvable sur le réseau (ni ping ni mDNS), alors que la page Système de l'écran affiche un signal Wi-Fi | Signal faible et économie d'énergie du Wi-Fi : la radio dort entre deux balises de la box, en rate, et l'ESP reste « connecté » sans plus rien recevoir. Corrigé en 0.5.1 par `power_save_mode: none`. En attendant le flash, débrancher et rebrancher l'ESP le fait revenir |
+| L'appui sur la page Forçage ne fait rien, le journal de HA affiche `Service call input_boolean.toggle … rejected` | Option « Autoriser l'appareil à effectuer des actions Home Assistant » non cochée dans l'intégration ESPHome (voir chauffage.md, § 1) |
 | L'ESP redémarre à chaque fermeture du relais, l'écran se fige (`I2C hardware timeout` au démarrage suivant), une mise à jour OTA est annulée (`OTA rollback detected`) | Alimentation par le port USB d'un ordinateur : il ne tient pas l'appel de courant de la bobine en plus de l'écran et des LEDs. Constaté le 12 décembre 2026 sur le port USB d'un Mac. Avec le chargeur USB, six fermetures sans un seul redémarrage. Pour lire le journal série, débrancher le relais (`JD-VCC`), ou couper la demande dans HA |
 
 ## Raccordement à la chaudière De Dietrich MS 24 BIC
@@ -246,18 +265,47 @@ L'ancien thermostat d'ambiance (en panne) est relié à la chaudière par **2 fi
 
 L'option A est la plus simple si une prise est disponible près de l'ancien thermostat.
 
+### Relevé de l'ancien thermostat et correspondance sur K1
+
+Relevé le 13 décembre 2026, d'après des photos du dos de l'ancien thermostat et du module relais.
+
+**Ancien thermostat.** Son bornier a 3 bornes, avec un contact sec repéré `R`, `C` et `T`. L'étiquette indique « 230V~50Hz – Max 5A, Cos phi=1 » : c'est bien un contact qui coupe du 230 V, comme la notice de la chaudière le laissait supposer. Il n'y a ni neutre ni alimentation sur ce bornier, seulement les 2 fils de la boucle de la chaudière.
+
+| Borne | Repère | Rôle | Fil |
+|---|---|---|---|
+| 1 | `R` | Repos : fermé avec `C` au repos | rien |
+| 2 | `C` | Commun | marron |
+| 3 | `T` | Travail : fermé avec `C` quand il demande du chauffage | bleu |
+
+Le thermostat utilise donc `C`/`T`, un contact ouvert au repos qui se ferme à la demande. C'est la même logique que `COM`/`NO` sur le relais, avec `inverted: true` et `restore_mode: ALWAYS_OFF` dans `climate.yaml`.
+
+**Bornier de K1 sur le module.** C'est le bornier de droite quand on regarde le module de face, vis vers soi et relais derrière. La sérigraphie « K1 » est juste en dessous, et il est du côté de `IN1`. Le dessin du contact imprimé sous le bornier relie la borne du milieu à celle de droite au repos.
+
+| Position (vu de face) | Borne du relais | Fil de l'ancien thermostat |
+|---|---|---|
+| Gauche, contre la séparation entre les deux borniers | `NO` | bleu (ancienne borne 3, `T`) |
+| Milieu | `COM` | marron (ancienne borne 2, `C`) |
+| Droite, côté bord de la carte | `NC` | rien (comme l'ancienne borne 1, `R`) |
+
+L'ordre des bornes change selon les fabricants : **vérifier au multimètre avant de brancher**, module débranché du 230 V, en mode continuité :
+
+- relais au repos : continuité entre le milieu et la droite, et pas entre le milieu et la gauche ;
+- relais collé (demande allumée depuis HA) : l'inverse.
+
+L'extrémité du fil bleu est effilochée : la recouper, la redénuder sur 6 à 8 mm et la sertir dans un embout avant de la serrer dans le bornier. Un brin libre à 230 V ne doit pas pouvoir toucher la partie basse tension.
+
 ### Procédure de raccordement (option A)
 
 1. Laisser le proto passer les essais sur table, en particulier le watchdog et la coupure de courant.
 2. **Couper le disjoncteur de la chaudière.** L'interrupteur en façade de la chaudière ne suffit pas.
 3. Déposer l'ancien thermostat. Repérer ses 2 fils et vérifier au testeur qu'aucun n'est sous tension.
-4. Raccorder ces 2 fils au bornier du relais 1 : un sur `COM`, un sur `NO`. **Rien sur `NC`.** Il n'y a pas de polarité.
+4. Raccorder ces 2 fils au bornier du relais 1 : le marron sur `COM`, le bleu sur `NO`, comme sur l'ancien thermostat (voir le relevé ci-dessus). **Rien sur `NC`.** Il n'y a pas de polarité.
 5. Refermer le boîtier, rétablir le courant, puis vérifier dans l'ordre :
    - sélecteur de la chaudière sur Hiver ou Chauffage seulement ;
    - relais ouvert : la chaudière ne chauffe pas, avec le shunt toujours retiré ;
    - demande depuis HA : la chaudière démarre après son temps d'allumage ;
    - fin de la demande : le brûleur s'arrête, puis la pompe tourne encore 180 s (post-circulation). Une nouvelle demande n'allume le brûleur qu'après le délai `F11` (3 min par défaut).
-6. Vérifier le Wi-Fi sur place avec le capteur `Signal Wi-Fi` (viser mieux que −75 dBm).
+6. Vérifier le Wi-Fi sur place avec le capteur `Signal Wi-Fi` (viser mieux que −75 dBm). Près de la chaudière, le signal est de −64 à −73 dBm : c'est ce qui a imposé `power_save_mode: none` (0.5.1).
 
 En cas de doute sur le 230 V, faire valider ou réaliser le raccordement final par un électricien. Les essais sur table, eux, ne présentent aucun risque.
 

@@ -245,12 +245,12 @@ Dans le même package, sans planificateur HACS. Toutes les VTherm reliées à la
 | Nuit (programme nuit actif) | `eco` | 18 °C |
 | Sinon | `comfort` | 19 °C |
 
-- `input_boolean.chauffage_programme_nuit` active la nuit. La nuit va de `input_datetime.chauffage_nuit_debut` (22:30) jusqu'au réveil : `input_datetime.chauffage_reveil_semaine` (6:30), ou `input_datetime.chauffage_reveil_weekend` (8:00) les samedis et dimanches matin. `binary_sensor.chauffage_nuit` indique si la nuit est en cours ; il reste éteint si le début n'est pas après le réveil (les heures doivent passer minuit).
+- `input_boolean.chauffage_programme_nuit` active la nuit. La nuit va de `input_datetime.chauffage_nuit_debut` (22:30) jusqu'au réveil **moins l'anticipation** `input_number.chauffage_anticipation_reveil` (45 min, le temps de remonter de l'éco au confort, à ajuster d'après les courbes). Le réveil est `input_datetime.chauffage_reveil_semaine` (6:30), ou `input_datetime.chauffage_reveil_weekend` (8:00) les samedis et dimanches matin. Le confort revient donc à 5:45 en semaine et à 7:15 le week-end. Le jour retenu est celui du prochain matin. `binary_sensor.chauffage_nuit` indique si la nuit est en cours, et son attribut `fin` donne l'heure de fin de la prochaine nuit. Il reste éteint si le début n'est pas après la fin (les heures doivent passer minuit).
 - `input_select.chauffage_absence` : Présent / Absent (éco) / Vacances (hors-gel), à régler à la main, car `person.caro` n'a pas de suivi de position. Si `input_datetime.chauffage_retour` est renseigné, l'automatisation « Chauffage : retour d'absence » repasse en Présent **2 h avant** le retour, pour que la maison soit chaude à l'arrivée. Une date de retour antérieure au début de l'absence est ignorée.
 - `sensor.chauffage_programme` donne le preset voulu (« Confort », « Éco (nuit) »…) ; son attribut `preset` est la valeur VTherm.
 - L'automatisation « Chauffage : programme » applique ce preset **à chaque changement** et au démarrage de HA. Un preset choisi à la main dans une pièce, par exemple confort la nuit pour un enfant malade, tient donc jusqu'au changement suivant.
 - Les températures des presets se règlent dans la configuration centrale de VTherm (`number.central_configuration_preset_*_temp`), aussi depuis le dashboard.
-- **Pas de valeur `initial` dans les helpers** : HA la réimposerait à chaque démarrage. Les heures ont été réglées une fois par le service `input_datetime.set_datetime`. Sans réglage, elles valent 00:00 et la nuit reste éteinte.
+- **Pas de valeur `initial` dans les helpers** : HA la réimposerait à chaque démarrage. Les heures ont été réglées une fois par le service `input_datetime.set_datetime`, et l'anticipation par `input_number.set_value`. Sans réglage, elles valent 00:00 et la nuit reste éteinte.
 
 ### 6. Dashboard
 

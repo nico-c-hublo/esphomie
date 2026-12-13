@@ -104,6 +104,14 @@ input_number:
     unit_of_measurement: min
     mode: box
     icon: mdi:timer-pause-outline
+  chauffage_anticipation_reveil:
+    name: "Chauffage : anticipation du réveil"
+    min: 0
+    max: 120
+    step: 5
+    unit_of_measurement: min
+    mode: box
+    icon: mdi:clock-fast
 
 template:
   - sensor:
@@ -230,20 +238,32 @@ template:
             {% else %}comfort{% endif %}
 
   - binary_sensor:
-      # Nuit du programme : du début de la nuit jusqu'au réveil, celui du
-      # week-end les samedis et dimanches matin. Éteint si le programme nuit
-      # est désactivé ou si les heures ne passent pas minuit (début ≤ réveil).
+      # Nuit du programme : du début de la nuit jusqu'au réveil moins
+      # l'anticipation (le temps de remonter en confort), avec le réveil du
+      # week-end les samedis et dimanches matin. Le jour est celui du prochain
+      # matin : le lendemain l'après-midi et le soir (now() + 12 h). Éteint si le programme nuit
+      # est désactivé ou si les heures ne passent pas minuit (début ≤ fin).
       - name: "Chauffage nuit"
         unique_id: chauffage_nuit
         icon: mdi:weather-night
         state: >
           {% set t = now().strftime('%H:%M:%S') %}
           {% set debut = states('input_datetime.chauffage_nuit_debut') %}
-          {% set fin = states('input_datetime.chauffage_reveil_weekend'
-                              if now().isoweekday() in [6, 7]
-                              else 'input_datetime.chauffage_reveil_semaine') %}
+          {% set reveil = states('input_datetime.chauffage_reveil_weekend'
+                                 if (now() + timedelta(hours=12)).isoweekday() in [6, 7]
+                                 else 'input_datetime.chauffage_reveil_semaine') %}
+          {% set avance = states('input_number.chauffage_anticipation_reveil') | int(0) %}
+          {% set fin = (today_at(reveil) - timedelta(minutes=avance)).strftime('%H:%M:%S') %}
           {{ is_state('input_boolean.chauffage_programme_nuit', 'on')
              and debut > fin and (t >= debut or t < fin) }}
+        attributes:
+          # Heure de fin de la prochaine nuit (réveil − anticipation)
+          fin: >
+            {% set reveil = states('input_datetime.chauffage_reveil_weekend'
+                                   if (now() + timedelta(hours=12)).isoweekday() in [6, 7]
+                                   else 'input_datetime.chauffage_reveil_semaine') %}
+            {% set avance = states('input_number.chauffage_anticipation_reveil') | int(0) %}
+            {{ (today_at(reveil) - timedelta(minutes=avance)).strftime('%H:%M') }}
 
       # Filet de sécurité : une pièce est à `ecart_forcage` sous sa consigne
       # depuis `delai_forcage` minutes. Une fois actif, il le reste jusqu'à ce

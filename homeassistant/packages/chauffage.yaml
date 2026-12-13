@@ -460,3 +460,36 @@ automation:
           entity_id: input_select.chauffage_absence
         data:
           option: "Présent"
+
+  - id: chauffage_amorcage_vannes
+    alias: "Chauffage : amorçage des vannes pilotées"
+    description: >-
+      Les têtes Spirit ne rapportent jamais d'elles-mêmes leur valve_position :
+      après un redémarrage de HA elle reste « unknown », et une VTherm en
+      régulation par vanne ne démarre pas tant qu'elle n'a pas une position
+      numérique pour chacune de ses vannes. On envoie donc 0 aux vannes
+      inconnues ; VTherm envoie ensuite sa propre ouverture.
+    mode: single
+    triggers:
+      - trigger: homeassistant
+        event: start
+      - trigger: time_pattern
+        minutes: "/15"
+    variables:
+      # Vannes des VTherm en régulation par vanne (têtes en trv_mode 1).
+      vannes:
+        - number.radiateur_salon_valve_position
+        - number.radiateur_entree_valve_position
+        - number.radiateur_cuisine_valve_position
+    conditions:
+      - "{{ vannes | select('is_state', 'unknown') | list | count > 0 }}"
+    actions:
+      - delay: "{{ '00:01:00' if trigger.platform == 'homeassistant' else '00:00:00' }}"
+      - condition: template
+        value_template: "{{ vannes | select('is_state', 'unknown') | list | count > 0 }}"
+      - action: number.set_value
+        target:
+          entity_id: "{{ vannes | select('is_state', 'unknown') | list }}"
+        data:
+          value: 0
+        continue_on_error: true

@@ -158,7 +158,7 @@ VTherm allume la chaudière dès qu'un des deux seuils est atteint, et un seuil 
 
 **Une VTherm par pièce**, type « Thermostat sur un autre thermostat » (`over_climate`) :
 - capteur de température : le thermomètre Zigbee de la pièce ;
-- auto-régulation : **par consigne**, niveau `medium`, écart 0,5 °C, période 5 min ; « utiliser la température interne de l'équipement » décoché ;
+- auto-régulation : **par consigne**, niveau `medium`, écart 0,5 °C, période 5 min ; « utiliser la température interne de l’équipement » décoché. Sauf Salon / Entrée / Cuisine, en régulation par position de vanne (voir plus bas) ;
 - cocher « Utilisée par la chaudière centrale », sauf pour Lucas, dont l'Acova Taffetas est électrique. Même chose pour le bureau, dont la tête Zehnder est sans doute sur un radiateur électrique ;
 - fonctions : fenêtre seulement (détection automatique, réglages de la configuration centrale) ;
 - presets, fenêtre et avancé : « utiliser la configuration centrale » ;
@@ -177,6 +177,15 @@ VTherm allume la chaudière dès qu'un des deux seuils est atteint, et un seuil 
 **Parents** : VTherm créée le 13 décembre 2026 au soir. Le SNZB-02P d'origine est perdu (renommé `temperature_parents_lost`). La sonde est désormais le TH01 `0x00124b00251372e7`, qui ne publiait plus depuis le 8 décembre : il s'annonçait sur le réseau sans envoyer de mesures. Il a fallu le supprimer de force dans zigbee2mqtt, redémarrer zigbee2mqtt et le réappairer. Au renommage, cocher « mettre à jour l'identifiant de l'entité HA », sinon les entités gardent le nom en `0x…`.
 
 **Ne pas garder une sonde en main avant de l'appairer.** Le TH01 a d'abord envoyé 27 °C, puis sa mesure est redescendue d'environ 4 °C en 30 min. La détection automatique de fenêtre de VTherm a pris cette baisse pour une fenêtre ouverte et a passé Parents en hors-gel (7 °C, motif `hvac_off_window_detection`). Recharger l'entrée VTherm ne remet pas cet état à zéro, car il est restauré. Pour en sortir : `versatile_thermostat.set_window_bypass` avec `window_bypass: true` sur la VTherm, puis le remettre à `false` une fois que la sonde a publié une température stable ou en hausse.
+
+**Salon / Entrée / Cuisine : régulation par position de vanne** (essai depuis le 13 décembre 2026, 22:20). Avec la régulation par consigne, les têtes recevaient 19,5 à 20 °C pour une pièce à 19 °C, et leur propre régulation, avec une sonde collée au radiateur, gardait les vannes ouvertes alors que la pièce était à sa consigne. En régulation par vanne, VTherm calcule lui-même l'ouverture à partir de la sonde de la pièce (algorithme TPI) et l'envoie aux têtes.
+- Chaque tête Spirit doit être en `select.radiateur_*_trv_mode` = **1** (vanne pilotée par `valve_position`) ; en mode 2, elle régule seule sur sa consigne. Vérifié sur la tête du salon : la position 0 ferme la vanne et la 128 l'ouvre à mi-course (moteur entendu ; l'écran affiche 0, puis 52 %).
+- Dans la VTherm, réglages de l'étape « type » : auto-régulation `auto_regulation_valve`, écart 3 (en %), période 5 min.
+- Réglages de l'étape « valve_regulation » : vannes d'ouverture `number.radiateur_{salon,entree,cuisine}_valve_position`, dans l'ordre des têtes, sans vanne de fermeture ; algorithme `tpi` ; seuil d'ouverture **10 %** ; fermeture maximale 100.
+- Réglages de l'étape « tpi » : ceux de la configuration centrale (coefficients 0,6 et 0,01).
+- **La pièce ne compte pour la chaudière qu'au-dessus du seuil d'ouverture** de 10 %. Ce n'est plus le « en chauffe » des têtes qui décide, alors qu'il était peu fiable.
+- **Après un redémarrage de HA, `valve_position` vaut `unknown`** : les Spirit ne la rapportent jamais d'elles-mêmes. La VTherm reste alors arrêtée, sans attributs, et son amorçage automatique échoue (`invalid_bounds` dans `vtherm_over_climate_valve`). L'automatisation « Chauffage : amorçage des vannes pilotées » du package envoie 0 aux vannes inconnues 1 min après le démarrage, puis vérifie toutes les 15 min. **Ajouter à sa liste toute nouvelle vanne pilotée.**
+- Retour arrière : remettre l'auto-régulation `medium` par consigne dans la VTherm et les têtes en mode 2.
 
 **Une VTherm neuve démarre arrêtée et éteint ses têtes** (consigne 5 °C). La passer aussitôt en chauffage, preset confort.
 

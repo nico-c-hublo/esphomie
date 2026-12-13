@@ -11,10 +11,11 @@
 #         rotatif. Les LEDs restent le voyant permanent (voir docs/boitier.md).
 # 0.5.1 : économie d'énergie du Wi-Fi désactivée. Installé près de la chaudière
 #         (−73 dBm), l'ESP restait associé à la box mais ne répondait plus.
+# 0.5.2 : l'écran affiche la progression d'une mise à jour par le Wi-Fi.
 
 substitutions:
   watchdog_timeout_min: "15"
-  version: "0.5.1"
+  version: "0.5.2"
   # L'écran s'éteint après ce délai sans action sur le bouton (usure de l'OLED)
   screen_timeout_s: "30"
 
@@ -37,8 +38,44 @@ api:
   encryption:
     key: !secret climate_encrypt_key
 
+# Pendant une mise à jour, l'écran se rallume et affiche la progression.
+# Il est dessiné directement ici : l'envoi peut bloquer la boucle principale, et
+# l'intervalle de l'écran ne tournerait plus. Un dessin coûte 200 à 350 ms : on ne
+# redessine que tous les 10 %, ce qui rallonge l'envoi de quelques secondes.
 ota:
   - platform: esphome
+    on_begin:
+      - lambda: |-
+          id(ota_state) = 1;
+          id(ota_pct) = 0;
+          id(ui_on) = true;
+          id(ui_last_input_ms) = millis();
+          if (id(screen).is_failed()) return;
+          id(screen).update();
+          if (!id(screen).is_on()) id(screen).turn_on();
+    on_progress:
+      - lambda: |-
+          const uint8_t p = (uint8_t) x;
+          if (p / 10 == id(ota_pct) / 10) return;
+          id(ota_pct) = p;
+          id(ui_last_input_ms) = millis();
+          if (!id(screen).is_failed()) id(screen).update();
+    on_end:
+      - lambda: |-
+          id(ota_state) = 2;
+          id(ota_pct) = 100;
+          if (!id(screen).is_failed()) id(screen).update();
+    # L'ancien firmware reste en place : on affiche l'échec 10 s, puis l'écran
+    # reprend ses pages.
+    on_error:
+      - lambda: |-
+          id(ota_state) = 3;
+          id(ui_last_input_ms) = millis();
+          if (!id(screen).is_failed()) id(screen).update();
+      - delay: 10s
+      - lambda: |-
+          id(ota_state) = 0;
+          id(ui_dirty) = true;
 
 wifi:
   ssid: !secret wifi_ssid
@@ -98,6 +135,17 @@ globals:
     initial_value: "true"
   - id: ui_last_draw_ms
     type: uint32_t
+    restore_value: no
+    initial_value: "0"
+
+  # Mise à jour par le Wi-Fi : 0 aucune, 1 en cours, 2 terminée (redémarrage),
+  # 3 échouée. Pourcentage reçu, arrondi à la dizaine affichée.
+  - id: ota_state
+    type: uint8_t
+    restore_value: no
+    initial_value: "0"
+  - id: ota_pct
+    type: uint8_t
     restore_value: no
     initial_value: "0"
 
@@ -295,7 +343,7 @@ font:
   - file: fonts/DejaVuSans-Bold.ttf
     id: f_big
     size: 16
-    glyphs: " ACEFHLMRTUÊ"
+    glyphs: " %0123456789ACEFHLMRTUÊ"
   # Material Icons : flamme, thermostat, alerte
   - file: fonts/MaterialIcons-Regular.ttf
     id: f_icon
@@ -322,6 +370,23 @@ display:
       const bool wifi_ok = wifi::global_wifi_component->is_connected();
       const bool heating = id(boiler_relay).state;
       static const char *const TITLES[] = {"", "Pièces", "", "Forçage", "Système"};
+
+      // ---- Mise à jour en cours : remplace toutes les pages ----
+      if (id(ota_state) != 0) {
+        const int st = id(ota_state);
+        it.print(0, 0, id(f_bold), st == 3 ? "Mise à jour échouée" : "Mise à jour");
+        if (st == 3) {
+          it.print(0, 20, id(f_small), "L'ancienne version");
+          it.print(0, 32, id(f_small), "reste en place.");
+          return;
+        }
+        it.printf(64, 16, id(f_big), TextAlign::TOP_CENTER, "%d %%", (int) id(ota_pct));
+        it.rectangle(0, 38, 128, 10);
+        it.filled_rectangle(2, 40, 124 * id(ota_pct) / 100, 6);
+        it.print(64, 52, id(f_small), TextAlign::TOP_CENTER,
+                 st == 2 ? "Redémarrage..." : "Ne pas débrancher");
+        return;
+      }
 
       // Indicateur de page : 5 points en haut à droite
       for (int i = 0; i < 5; i++) {

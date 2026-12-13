@@ -1,0 +1,382 @@
+# Dashboard « Chauffage » (voir docs/chauffage.md, « 6. Dashboard »).
+#
+# Dashboard en mode stockage : HA garde sa configuration dans .storage, pas
+# dans ce fichier. Ce fichier en est la source ; pour le republier, le
+# convertir en JSON et l'envoyer par le WebSocket :
+#   lovelace/config/save { url_path: "dashboard-chauffage", config: <ce fichier> }
+# Ne contient que des cartes natives de HA (pas de HACS).
+
+title: Chauffage
+views:
+  - title: Chauffage
+    path: chauffage
+    icon: mdi:radiator
+    type: sections
+    max_columns: 4
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Maison
+            icon: mdi:home-thermometer
+          - type: tile
+            entity: sensor.temperature_exterieure
+            name: Extérieur
+          - type: tile
+            entity: sensor.chauffage_temperature_moyenne
+            name: Moyenne intérieure
+          - type: tile
+            entity: switch.chaudiere_demande_de_chauffe
+            name: Chaudière
+            # Le relais est piloté par l'automatisation : pas de bascule ici.
+            tap_action:
+              action: more-info
+            icon_tap_action:
+              action: more-info
+          - type: tile
+            entity: binary_sensor.chauffage_besoin_chaudiere
+            name: Besoin
+            state_content:
+              - state
+              - raison
+          - type: tile
+            entity: sensor.central_configuration_total_active_power_for_boiler
+            name: Demande VTherm
+          - type: tile
+            entity: number.central_configuration_power_activation_threshold
+            name: Seuil d'allumage
+          - type: tile
+            entity: sensor.chauffage_pieces_en_demande
+            name: Pièces en chauffe
+          - type: tile
+            entity: sensor.chauffage_deficit_max
+            name: Plus grand écart
+          - type: tile
+            entity: sensor.chaudiere_temps_de_chauffe_aujourd_hui
+            name: Chauffe aujourd'hui
+          - type: tile
+            entity: sensor.salon_chaudiere_signal_wi_fi
+            name: Wi-Fi de l'ESP
+          - type: tile
+            entity: input_boolean.chauffage_forcage_manuel
+            name: Forçage manuel (1 h)
+            features:
+              - type: toggle
+          - type: tile
+            entity: binary_sensor.chauffage_forcage_piece_froide
+            name: Forçage pièce froide
+          - type: tile
+            entity: binary_sensor.chauffage_alerte_piece_froide
+            name: Alerte pièce froide
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Programme
+            icon: mdi:calendar-clock
+          - type: tile
+            entity: sensor.chauffage_programme
+            name: Preset en cours
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: input_select.chauffage_absence
+            name: Présence
+            features:
+              - type: select-options
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: input_datetime.chauffage_retour
+            name: Retour (préchauffe 2 h avant)
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: input_select.chauffage_absence
+                state_not: Présent
+          - type: tile
+            entity: input_boolean.chauffage_programme_nuit
+            name: Programme nuit
+            features:
+              - type: toggle
+          - type: tile
+            entity: binary_sensor.chauffage_nuit
+            name: Nuit en cours
+          - type: tile
+            entity: input_datetime.chauffage_nuit_debut
+            name: Début de la nuit
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: input_datetime.chauffage_reveil_semaine
+            name: Réveil semaine
+          - type: tile
+            entity: input_datetime.chauffage_reveil_weekend
+            name: Réveil week-end
+          - type: heading
+            heading: Températures des presets
+            heading_style: subtitle
+          - type: tile
+            entity: number.central_configuration_preset_comfort_temp
+            name: Confort
+            icon: mdi:sofa
+            features:
+              - type: numeric-input
+                style: buttons
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: number.central_configuration_preset_eco_temp
+            name: Éco (nuit, absence)
+            icon: mdi:leaf
+            features:
+              - type: numeric-input
+                style: buttons
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: number.central_configuration_preset_frost_temp
+            name: Hors-gel (vacances, fenêtre)
+            icon: mdi:snowflake
+            features:
+              - type: numeric-input
+                style: buttons
+            grid_options:
+              columns: 12
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Pièces
+            icon: mdi:floor-plan
+          - &piece
+            type: tile
+            entity: climate.salon_entree_cuisine
+            name: Salon / Entrée / Cuisine
+            state_content:
+              - current_temperature
+              - hvac_action
+            features:
+              - type: target-temperature
+              - type: climate-preset-modes
+                style: dropdown
+                preset_modes: [comfort, eco, frost, boost]
+            features_position: bottom
+            grid_options:
+              columns: 12
+          - <<: *piece
+            entity: climate.etage_1
+            name: Étage 1
+          - <<: *piece
+            entity: climate.alienor
+            name: Aliénor
+          - <<: *piece
+            entity: climate.louison
+            name: Louison
+          - <<: *piece
+            entity: climate.parents
+            name: Parents
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Têtes thermostatiques
+            icon: mdi:radiator
+          # Par tête : état et consigne envoyée par VTherm, puis ouverture de la vanne.
+          - &tete
+            type: tile
+            entity: climate.radiateur_salon
+            name: Salon
+            state_content:
+              - hvac_action
+              - temperature
+            grid_options:
+              columns: 6
+          - &vanne
+            type: tile
+            entity: sensor.radiateur_salon_pi_heating_demand
+            name: Vanne
+            icon: mdi:valve
+            grid_options:
+              columns: 6
+          - {<<: *tete, entity: climate.radiateur_entree, name: Entrée}
+          - {<<: *vanne, entity: sensor.radiateur_entree_pi_heating_demand}
+          - {<<: *tete, entity: climate.radiateur_cuisine, name: Cuisine}
+          - {<<: *vanne, entity: sensor.radiateur_cuisine_pi_heating_demand}
+          - {<<: *tete, entity: climate.radiateur_etage1_escalier, name: Étage 1 escalier}
+          - {<<: *vanne, entity: sensor.radiateur_etage1_escalier_pi_heating_demand}
+          - {<<: *tete, entity: climate.radiateur_etage1_fenetre, name: Étage 1 fenêtre}
+          - {<<: *vanne, entity: sensor.radiateur_etage1_fenetre_pi_heating_demand}
+          - {<<: *tete, entity: climate.radiateur_alienor, name: Aliénor}
+          - {<<: *vanne, entity: sensor.radiateur_alienor_pi_heating_demand}
+          - {<<: *tete, entity: climate.radiateur_louison, name: Louison}
+          - {<<: *vanne, entity: sensor.radiateur_louison_pi_heating_demand}
+          - {<<: *tete, entity: climate.radiateur_parents_nico, name: Parents Nico}
+          - {<<: *vanne, entity: sensor.radiateur_parents_nico_pi_heating_demand}
+          - {<<: *tete, entity: climate.radiateur_parents_caro, name: Parents Caro}
+          - {<<: *vanne, entity: sensor.radiateur_parents_caro_pi_heating_demand}
+          - type: entities
+            title: Piles
+            state_color: true
+            entities:
+              - entity: sensor.radiateur_salon_battery
+                name: Salon
+              - entity: sensor.radiateur_entree_battery
+                name: Entrée
+              - entity: sensor.radiateur_cuisine_battery
+                name: Cuisine
+              - entity: sensor.radiateur_etage1_escalier_battery
+                name: Étage 1 escalier
+              - entity: sensor.radiateur_etage1_fenetre_battery
+                name: Étage 1 fenêtre
+              - entity: sensor.radiateur_alienor_battery
+                name: Aliénor
+              - entity: sensor.radiateur_louison_battery
+                name: Louison
+              - entity: sensor.radiateur_parents_nico_battery
+                name: Parents Nico
+              - entity: sensor.radiateur_parents_caro_battery
+                name: Parents Caro
+
+  - title: Courbes
+    path: courbes
+    icon: mdi:chart-line
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        column_span: 2
+        cards:
+          - type: heading
+            heading: Chaudière et températures (24 h)
+            icon: mdi:fire
+          - type: history-graph
+            title: Commande de la chaudière
+            hours_to_show: 24
+            grid_options:
+              columns: full
+            entities:
+              - entity: switch.chaudiere_demande_de_chauffe
+                name: Relais chaudière
+              - entity: input_boolean.vtherm_demande_chaudiere
+                name: Demande VTherm
+              - entity: binary_sensor.chauffage_forcage_piece_froide
+                name: Forçage pièce froide
+              - entity: input_boolean.chauffage_forcage_manuel
+                name: Forçage manuel
+              - entity: binary_sensor.chauffage_nuit
+                name: Nuit
+          - type: history-graph
+            title: Températures
+            hours_to_show: 24
+            grid_options:
+              columns: full
+            entities:
+              - entity: sensor.temperature_exterieure
+                name: Extérieur
+              - entity: sensor.temperature_salon_temperature
+                name: Salon
+              - entity: sensor.temperature_palier1_temperature
+                name: Étage 1
+              - entity: sensor.temperature_alienor_temperature
+                name: Aliénor
+              - entity: sensor.temperature_louison_temperature
+                name: Louison
+              - entity: sensor.temperature_parents_temperature
+                name: Parents
+          - type: history-graph
+            title: Demande de chauffe (puissance VTherm et seuil)
+            hours_to_show: 24
+            grid_options:
+              columns: full
+            entities:
+              - entity: sensor.central_configuration_total_active_power_for_boiler
+                name: Puissance demandée
+              - entity: number.central_configuration_power_activation_threshold
+                name: Seuil
+              - entity: sensor.chauffage_pieces_en_demande
+                name: Pièces en chauffe
+          - type: history-graph
+            title: Ouverture des vannes
+            hours_to_show: 24
+            grid_options:
+              columns: full
+            entities:
+              - entity: sensor.radiateur_salon_pi_heating_demand
+                name: Salon
+              - entity: sensor.radiateur_entree_pi_heating_demand
+                name: Entrée
+              - entity: sensor.radiateur_cuisine_pi_heating_demand
+                name: Cuisine
+              - entity: sensor.radiateur_etage1_escalier_pi_heating_demand
+                name: Étage 1 escalier
+              - entity: sensor.radiateur_etage1_fenetre_pi_heating_demand
+                name: Étage 1 fenêtre
+              - entity: sensor.radiateur_alienor_pi_heating_demand
+                name: Aliénor
+              - entity: sensor.radiateur_louison_pi_heating_demand
+                name: Louison
+              - entity: sensor.radiateur_parents_nico_pi_heating_demand
+                name: Parents Nico
+              - entity: sensor.radiateur_parents_caro_pi_heating_demand
+                name: Parents Caro
+
+      # Un graphique par pièce : température, consigne et plages de chauffe
+      # (zones colorées), c'est-à-dire la courbe de chauffe de la pièce.
+      - type: grid
+        cards:
+          - type: heading
+            heading: Courbe de chauffe par pièce (24 h)
+            icon: mdi:chart-bell-curve-cumulative
+          - &courbe
+            type: history-graph
+            title: Salon / Entrée / Cuisine
+            hours_to_show: 24
+            grid_options:
+              columns: full
+            entities:
+              - climate.salon_entree_cuisine
+          - {<<: *courbe, title: Étage 1, entities: [climate.etage_1]}
+          - {<<: *courbe, title: Aliénor, entities: [climate.alienor]}
+          - {<<: *courbe, title: Louison, entities: [climate.louison]}
+          - {<<: *courbe, title: Parents, entities: [climate.parents]}
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Sur 30 jours
+            icon: mdi:calendar-month
+          - type: statistics-graph
+            title: Temps de chauffe par jour (h)
+            chart_type: bar
+            period: day
+            days_to_show: 30
+            stat_types: [max]
+            grid_options:
+              columns: full
+            entities:
+              - entity: sensor.chaudiere_temps_de_chauffe_aujourd_hui
+                name: Temps de chauffe
+          - type: statistics-graph
+            title: Température extérieure par jour
+            chart_type: line
+            period: day
+            days_to_show: 30
+            stat_types: [min, mean, max]
+            grid_options:
+              columns: full
+            entities:
+              - entity: sensor.temperature_exterieure
+                name: Extérieur
+          - type: statistics-graph
+            title: Température moyenne intérieure par jour
+            chart_type: line
+            period: day
+            days_to_show: 30
+            stat_types: [mean]
+            grid_options:
+              columns: full
+            entities:
+              - entity: sensor.chauffage_temperature_moyenne
+                name: Intérieur

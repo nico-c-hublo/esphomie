@@ -225,9 +225,32 @@ Fonctionnement :
 - `sensor.chauffage_pieces_en_demande` : le nombre de pièces dont la VTherm chauffe. À ne pas confondre avec `sensor.central_configuration_number_of_active_devices_for_boiler`, qui compte les têtes (l'étage 1 en a deux).
 - `sensor.chauffage_pieces_ecran` : un résumé compact des pièces (`nom|température|consigne|état;…`) pour l'écran de l'ESP. Il ne sert qu'à lui et peut être exclu du recorder.
 
-### 5. Planning
+### 5. Programme nuit et absence
 
-Installer un planificateur, par exemple **Smart Heating Schedule** (dépôt HACS par défaut) ou la Scheduler card. Il bascule chaque VTherm entre les presets `eco` et `comfort` selon l'heure. La présence VTherm peut ajouter un mode absence.
+Dans le même package, sans planificateur HACS. Toutes les VTherm reliées à la chaudière et en mode heat reçoivent le même preset, choisi par priorité :
+
+| Situation | Preset | Température (configuration centrale) |
+|---|---|---|
+| Présence = « Vacances (hors-gel) » | `frost` | 7 °C |
+| Présence = « Absent (éco) » | `eco` | 17 °C |
+| Nuit (programme nuit actif) | `eco` | 17 °C |
+| Sinon | `comfort` | 19 °C |
+
+- `input_boolean.chauffage_programme_nuit` active la nuit. La nuit va de `input_datetime.chauffage_nuit_debut` (22:30) jusqu'au réveil : `input_datetime.chauffage_reveil_semaine` (6:30), ou `input_datetime.chauffage_reveil_weekend` (8:00) les samedis et dimanches matin. `binary_sensor.chauffage_nuit` indique si la nuit est en cours ; il reste éteint si le début n'est pas après le réveil (les heures doivent passer minuit).
+- `input_select.chauffage_absence` : Présent / Absent (éco) / Vacances (hors-gel), à régler à la main, car `person.caro` n'a pas de suivi de position. Si `input_datetime.chauffage_retour` est renseigné, l'automatisation « Chauffage : retour d'absence » repasse en Présent **2 h avant** le retour, pour que la maison soit chaude à l'arrivée. Une date de retour antérieure au début de l'absence est ignorée.
+- `sensor.chauffage_programme` donne le preset voulu (« Confort », « Éco (nuit) »…) ; son attribut `preset` est la valeur VTherm.
+- L'automatisation « Chauffage : programme » applique ce preset **à chaque changement** et au démarrage de HA. Un preset choisi à la main dans une pièce, par exemple confort la nuit pour un enfant malade, tient donc jusqu'au changement suivant.
+- Les températures des presets se règlent dans la configuration centrale de VTherm (`number.central_configuration_preset_*_temp`), aussi depuis le dashboard.
+- **Pas de valeur `initial` dans les helpers** : HA la réimposerait à chaque démarrage. Les heures ont été réglées une fois par le service `input_datetime.set_datetime`. Sans réglage, elles valent 00:00 et la nuit reste éteinte.
+
+### 6. Dashboard
+
+Source : [`homeassistant/dashboards/chauffage.yaml`](../homeassistant/dashboards/chauffage.yaml), publiée en dashboard « Chauffage » (`/dashboard-chauffage`, mode stockage). Elle n'utilise que des cartes natives de HA.
+
+- Vue **Chauffage** : état de la maison et de la chaudière (relais, besoin et sa raison, puissance VTherm et seuil, écart maximal, temps de chauffe, Wi-Fi de l'ESP, forçages et alerte), programme et présence, températures des presets, pièces (consigne et preset modifiables), têtes (état, consigne envoyée par VTherm, ouverture de vanne) et piles.
+- Vue **Courbes** : sur 24 h, la commande de la chaudière, les températures des pièces et de l'extérieur, la demande VTherm face au seuil et l'ouverture des vannes. Un graphique par pièce montre la température, la consigne et les plages de chauffe en couleur. Sur 30 jours : temps de chauffe par jour, températures extérieure et intérieure moyennes.
+
+Le dashboard étant en mode stockage, HA garde sa configuration dans `.storage`. Après une modification du fichier source, le republier : le convertir en JSON, puis l'envoyer par le WebSocket `lovelace/config/save` avec `url_path: dashboard-chauffage`.
 
 ## Points de vigilance
 

@@ -1,4 +1,5 @@
-# Pilotage économe de la chaudière (voir docs/chauffage.md, « 4. Pilotage économe »).
+# Pilotage économe de la chaudière (voir docs/chauffage.md, « 4. Pilotage économe »)
+# et programme nuit et absence (« 5. Programme nuit et absence »).
 #
 # Versatile Thermostat ne commande plus directement la chaudière : sa « chaudière
 # centrale » commande `input_boolean.vtherm_demande_chaudiere`, avec des seuils
@@ -25,6 +26,42 @@ input_boolean:
   chauffage_forcage_manuel:
     name: "Chauffage : forçage manuel"
     icon: mdi:fire-alert
+  chauffage_programme_nuit:
+    name: "Chauffage : programme nuit"
+    icon: mdi:weather-night
+
+# Programme nuit et absence (voir docs/chauffage.md, « 5. Programme nuit et
+# absence »). Pas de valeur `initial` : HA la réimposerait à chaque démarrage.
+input_select:
+  chauffage_absence:
+    name: "Chauffage : présence"
+    icon: mdi:home-export-outline
+    options:
+      - "Présent"
+      - "Absent (éco)"
+      - "Vacances (hors-gel)"
+
+input_datetime:
+  chauffage_nuit_debut:
+    name: "Chauffage : début de la nuit"
+    has_date: false
+    has_time: true
+    icon: mdi:weather-night
+  chauffage_reveil_semaine:
+    name: "Chauffage : réveil en semaine"
+    has_date: false
+    has_time: true
+    icon: mdi:weather-sunset-up
+  chauffage_reveil_weekend:
+    name: "Chauffage : réveil le week-end"
+    has_date: false
+    has_time: true
+    icon: mdi:weather-sunset-up
+  chauffage_retour:
+    name: "Chauffage : retour d'absence"
+    has_date: true
+    has_time: true
+    icon: mdi:home-import-outline
 
 input_number:
   chauffage_ecart_forcage:
@@ -172,7 +209,42 @@ template:
           {% endfor %}
           {{ (ns.l | join(';'))[:255] }}
 
+      # Preset que le programme veut pour toutes les pièces, par priorité :
+      # absence, puis nuit, sinon confort. L'attribut `preset` est la valeur
+      # VTherm appliquée par l'automatisation « Chauffage : programme ».
+      - name: "Chauffage programme"
+        unique_id: chauffage_programme
+        icon: >
+          {{ {'frost': 'mdi:snowflake', 'eco': 'mdi:leaf', 'comfort': 'mdi:sofa'}[this.attributes.preset | default('comfort')] | default('mdi:sofa') }}
+        state: >
+          {% set a = states('input_select.chauffage_absence') %}
+          {% if a == 'Vacances (hors-gel)' %}Hors-gel (vacances)
+          {% elif a == 'Absent (éco)' %}Éco (absence)
+          {% elif is_state('binary_sensor.chauffage_nuit', 'on') %}Éco (nuit)
+          {% else %}Confort{% endif %}
+        attributes:
+          preset: >
+            {% set a = states('input_select.chauffage_absence') %}
+            {% if a == 'Vacances (hors-gel)' %}frost
+            {% elif a == 'Absent (éco)' or is_state('binary_sensor.chauffage_nuit', 'on') %}eco
+            {% else %}comfort{% endif %}
+
   - binary_sensor:
+      # Nuit du programme : du début de la nuit jusqu'au réveil, celui du
+      # week-end les samedis et dimanches matin. Éteint si le programme nuit
+      # est désactivé ou si les heures ne passent pas minuit (début ≤ réveil).
+      - name: "Chauffage nuit"
+        unique_id: chauffage_nuit
+        icon: mdi:weather-night
+        state: >
+          {% set t = now().strftime('%H:%M:%S') %}
+          {% set debut = states('input_datetime.chauffage_nuit_debut') %}
+          {% set fin = states('input_datetime.chauffage_reveil_weekend'
+                              if now().isoweekday() in [6, 7]
+                              else 'input_datetime.chauffage_reveil_semaine') %}
+          {{ is_state('input_boolean.chauffage_programme_nuit', 'on')
+             and debut > fin and (t >= debut or t < fin) }}
+
       # Filet de sécurité : une pièce est à `ecart_forcage` sous sa consigne
       # depuis `delai_forcage` minutes. Une fois actif, il le reste jusqu'à ce
       # que toutes les pièces aient atteint leur consigne (hystérésis).
@@ -329,3 +401,62 @@ automation:
       - action: input_boolean.turn_off
         target:
           entity_id: input_boolean.chauffage_forcage_manuel
+
+  - id: chauffage_programme
+    alias: "Chauffage : programme"
+    description: >-
+      Applique le preset de sensor.chauffage_programme (confort, éco la nuit ou
+      en absence, hors-gel en vacances) à toutes les VTherm reliées à la
+      chaudière et en mode heat. Ne réagit qu'aux changements : un preset
+      choisi à la main dans une pièce tient jusqu'au changement suivant.
+    mode: queued
+    max: 3
+    triggers:
+      - trigger: state
+        entity_id: sensor.chauffage_programme
+        not_to: [unavailable, unknown]
+      - trigger: homeassistant
+        event: start
+    variables:
+      preset: "{{ state_attr('sensor.chauffage_programme', 'preset') }}"
+      cibles: >
+        {% set ns = namespace(l=[]) %}
+        {% for s in states.climate
+             if (s.attributes.configuration | default({})).is_used_by_central_boiler | default(false)
+             and s.state == 'heat'
+             and s.attributes.preset_mode != preset %}
+          {% set ns.l = ns.l + [s.entity_id] %}
+        {% endfor %}
+        {{ ns.l }}
+    conditions:
+      - "{{ preset in ['comfort', 'eco', 'frost'] and cibles | count > 0 }}"
+    actions:
+      - action: climate.set_preset_mode
+        target:
+          entity_id: "{{ cibles }}"
+        data:
+          preset_mode: "{{ preset }}"
+
+  - id: chauffage_retour_absence
+    alias: "Chauffage : retour d'absence"
+    description: >-
+      Repasse en « Présent » 2 h avant le retour, pour que la maison soit
+      chaude à l'arrivée. Une date de retour antérieure au début de
+      l'absence est ignorée (date restée d'une absence précédente).
+    mode: single
+    triggers:
+      - trigger: template
+        value_template: >
+          {% set r = states('input_datetime.chauffage_retour') %}
+          {% set debut = states.input_select.chauffage_absence.last_changed %}
+          {% if not is_state('input_select.chauffage_absence', 'Présent')
+                and as_datetime(r) is not none %}
+            {% set retour = as_local(as_datetime(r)) %}
+            {{ retour > debut and now() >= retour - timedelta(hours=2) }}
+          {% else %}false{% endif %}
+    actions:
+      - action: input_select.select_option
+        target:
+          entity_id: input_select.chauffage_absence
+        data:
+          option: "Présent"

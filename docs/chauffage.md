@@ -129,41 +129,58 @@ La tête de Louison montre un écart du même ordre, en moyenne +2,1 °C. Ce chi
 
 Installer via HACS **Versatile Thermostat** et la carte **versatile-thermostat-ui-card**.
 
-**Configuration centrale** (à créer en premier) :
-- presets de température (ex. : hors-gel 7 °C, éco 17 °C, confort 19,5 °C, boost 21 °C) ;
-- fenêtres, présence et capteur de température extérieure (une météo suffit), si on veut les utiliser ;
-- **Ajouter la chaudière centrale**. VTherm ne commande pas l'ESP directement mais un helper du package (voir § 4) :
+**Mis en service le 13 décembre 2026** (VTherm 12.0.0). Configuration en place :
+
+**Configuration centrale** (créée en premier) :
+- capteur de température extérieure : `sensor.temperature_exterieure`, obligatoire. Faute de sonde dehors, le package (§ 4) le tire de la météo `weather.forecast_maison` ;
+- température min / max / pas : 7 / 30 / 0,1 °C ;
+- **chaudière centrale**. VTherm ne commande pas l'ESP directement mais un helper du package (voir § 4) :
   - commande d'activation : `input_boolean.vtherm_demande_chaudiere/input_boolean.turn_on`
   - commande de désactivation : `input_boolean.vtherm_demande_chaudiere/input_boolean.turn_off`
-  - délai d'activation : 30 à 60 s, le temps que les vannes s'ouvrent ;
+  - délai d'activation : 30 s, le temps que les vannes s'ouvrent ;
   - keep-alive : **0**. Le package envoie lui-même le keep-alive à l'ESP.
-- Après création, régler les seuils dans les entités de la configuration centrale :
-  - `number.boiler_activation_threshold` (nombre de têtes actives) : **0**, désactivé ;
-  - `number.boiler_power_activation_threshold` : **3**.
+- **fenêtres** : réglages de la détection automatique, partagés par toutes les VTherm : seuil d'ouverture 3 °C/h, seuil de fermeture 0, durée max 30 min, délais 30 s, action **hors-gel** ;
+- avancé : délai de sécurité **120 min** au lieu de 60, car les sondes ne publient qu'au changement, avec un rapport de base environ toutes les heures ; « réparer un état incorrect » coché ;
+- TPI et verrouillage : valeurs par défaut, inutilisés par les VTherm `over_climate`.
 
-  VTherm allume la chaudière dès qu'un des deux seuils est atteint, et un seuil à 0 est désactivé. Le seuil en nombre de têtes ne convient pas ici, car une Spirit compte comme active dès que sa demande dépasse 0 %.
+Les presets et les seuils sont des entités de la configuration centrale, pas des champs de l'assistant :
+
+| Entité | Valeur |
+|---|---|
+| `number.central_configuration_preset_frost_temp` | 7 °C |
+| `number.central_configuration_preset_eco_temp` | 17 °C |
+| `number.central_configuration_preset_comfort_temp` | 19 °C |
+| `number.central_configuration_preset_boost_temp` | 21 °C |
+| `number.central_configuration_number_activation_threshold` (nombre de têtes actives) | **0**, désactivé |
+| `number.central_configuration_power_activation_threshold` | **3** |
+
+VTherm allume la chaudière dès qu'un des deux seuils est atteint, et un seuil à 0 est désactivé. Le seuil en nombre de têtes ne convient pas ici, car une Spirit compte comme active dès que sa demande dépasse 0 %.
 
 **Une VTherm par pièce**, type « Thermostat sur un autre thermostat » (`over_climate`) :
-- équipement(s) : la ou les têtes Spirit de la pièce ;
-- capteur de température : le thermomètre Zigbee de la pièce (salon/entrée/cuisine n'en a pas encore : utiliser la tête de la cuisine en attendant) ;
-- auto-régulation : **par consigne** ;
-- cocher « Utilisée par la chaudière centrale », sauf pour Lucas, dont l'Acova Taffetas est électrique ;
-- **puissance** : c'est le poids de la pièce dans la décision d'allumer la chaudière. Pour une VTherm `over_climate`, elle compte en entier dès qu'une de ses têtes chauffe :
+- capteur de température : le thermomètre Zigbee de la pièce ;
+- auto-régulation : **par consigne**, niveau `medium`, écart 0,5 °C, période 5 min ; « utiliser la température interne de l'équipement » décoché ;
+- cocher « Utilisée par la chaudière centrale », sauf pour Lucas, dont l'Acova Taffetas est électrique. Même chose pour le bureau, dont la tête Zehnder est sans doute sur un radiateur électrique ;
+- fonctions : fenêtre seulement (détection automatique, réglages de la configuration centrale) ;
+- presets, fenêtre et avancé : « utiliser la configuration centrale » ;
+- **puissance** (unité W) : c'est le poids de la pièce dans la décision d'allumer la chaudière. Pour une VTherm `over_climate`, elle compte en entier dès qu'une de ses têtes chauffe.
 
-  | VTherm | Puissance |
-  |---|---|
-  | Salon / Entrée / Cuisine | 3 |
-  | Parents | 2 |
-  | Étage 1 | 2 |
-  | Aliénor, Louison | 1 chacune |
+  | VTherm | Têtes | Sonde | Puissance |
+  |---|---|---|---|
+  | `climate.salon_entree_cuisine` | salon, entrée, cuisine | `temperature_salon` | 3 |
+  | `climate.etage_1` | escalier, fenêtre | `temperature_palier1` | 2 |
+  | `climate.alienor` | `radiateur_alienor` | `temperature_alienor` | 1 |
+  | `climate.louison` | `radiateur_louison` | `temperature_louison` | 1 |
+  | `climate.parents` | `radiateur_parents_nico`, `radiateur_parents_caro` | `temperature_parents` (TH01 / SNZB-02) | 2 |
 
-  Avec un seuil de 3, le salon allume seul la chaudière, les parents avec un enfant aussi, mais une chambre d'enfant seule non ;
-- **fenêtre** : la détection automatique pour l'instant. Plus tard, le ou les détecteurs d'ouverture de la pièce (voir « Détection de fenêtre » plus bas) ;
-- utiliser la configuration centrale pour les presets.
+  Avec un seuil de 3, le salon allume seul la chaudière, les parents avec un enfant aussi, mais une chambre d'enfant seule non.
+
+**Parents** : VTherm créée le 13 décembre 2026 au soir. Le SNZB-02P d'origine est perdu (renommé `temperature_parents_lost`). La sonde est désormais le TH01 `0x00124b00251372e7`, qui ne publiait plus depuis le 8 décembre : il s'annonçait sur le réseau sans envoyer de mesures. Il a fallu le supprimer de force dans zigbee2mqtt, redémarrer zigbee2mqtt et le réappairer. Au renommage, cocher « mettre à jour l'identifiant de l'entité HA », sinon les entités gardent le nom en `0x…`.
+
+**Une VTherm neuve démarre arrêtée et éteint ses têtes** (consigne 5 °C). La passer aussitôt en chauffage, preset confort.
 
 > **v12.0** : la fonction « Follow underlying temp change » a été retirée du cœur. Une consigne réglée à la main sur une tête n'est plus reprise par VTherm, qui réapplique la sienne. Pour retrouver ce comportement, installer le plugin [VTherm Follow device changes](https://www.versatile-thermostat.org/fr/plugins/#jmcollin78/vtherm_follow_device_changes).
 
-Entités utiles pour le suivi : `binary_sensor.central_configuration_central_boiler`, `sensor.nb_device_active_for_boiler` et `sensor.total_power_active_for_boiler`.
+Entités utiles pour le suivi : `binary_sensor.central_configuration_chaudiere_centrale`, `sensor.central_configuration_number_of_active_devices_for_boiler` et `sensor.central_configuration_total_active_power_for_boiler`. L'écran de l'ESP lit les deux dernières depuis la 0.5.4.
 
 **Détection de fenêtre ouverte : ne pas compter sur les têtes.** Les Spirit ne publient aucun état « fenêtre ouverte » dans zigbee2mqtt.
 
@@ -194,6 +211,7 @@ Fichier : [`homeassistant/packages/chauffage.yaml`](../homeassistant/packages/ch
    | `input_number.chauffage_arret_minimum` | 10 min |
 
 Fonctionnement :
+- `sensor.temperature_exterieure` : la température de la météo `weather.forecast_maison`, pour la configuration centrale de VTherm.
 - `sensor.chauffage_deficit_max` : le plus grand écart « consigne − température » parmi les VTherm reliées à la chaudière et en mode chauffage. L'attribut `pieces` liste les pièces sous leur consigne. Les VTherm sont trouvées automatiquement, sans liste à maintenir.
 - `binary_sensor.chauffage_forcage_piece_froide` (**filet de sécurité**) : une pièce est à au moins 1 °C sous sa consigne depuis 45 min. Il reste actif jusqu'à ce que toutes les pièces aient atteint leur consigne. Sans lui, une pièce seule pourrait ne jamais être chauffée.
 - `binary_sensor.chauffage_alerte_piece_froide` : une pièce est à au moins 0,5 °C sous sa consigne depuis 30 min, chaudière éteinte. Une notification HA s'affiche et disparaît d'elle-même.
@@ -202,7 +220,7 @@ Fonctionnement :
 - L'automatisation « Chauffage : pilotage chaudière » applique cette décision à `switch.chaudiere_demande_de_chauffe`. Elle respecte une durée minimale d'arrêt et envoie un keep-alive toutes les 5 min pour le watchdog de l'ESP.
 - `sensor.chaudiere_temps_de_chauffe_aujourd_hui` : le temps de chauffe par jour, l'indicateur pour mesurer les économies.
 - `sensor.chauffage_temperature_moyenne` : la moyenne simple des températures des pièces reliées à la chaudière.
-- `sensor.chauffage_pieces_en_demande` : le nombre de pièces dont la VTherm chauffe. À ne pas confondre avec `sensor.nb_device_active_for_boiler`, qui compte les têtes (l'étage 1 en a deux).
+- `sensor.chauffage_pieces_en_demande` : le nombre de pièces dont la VTherm chauffe. À ne pas confondre avec `sensor.central_configuration_number_of_active_devices_for_boiler`, qui compte les têtes (l'étage 1 en a deux).
 - `sensor.chauffage_pieces_ecran` : un résumé compact des pièces (`nom|température|consigne|état;…`) pour l'écran de l'ESP. Il ne sert qu'à lui et peut être exclu du recorder.
 
 ### 5. Planning

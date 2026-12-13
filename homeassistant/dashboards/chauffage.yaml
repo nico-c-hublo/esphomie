@@ -193,29 +193,31 @@ views:
               - temperature
             grid_options:
               columns: 6
+          # Salon, entrée, cuisine : vanne pilotée par VTherm (trv_mode 1),
+          # position commandée de 0 à 255. Les autres : demande calculée par la tête.
           - &vanne
             type: tile
-            entity: sensor.radiateur_salon_pi_heating_demand
-            name: Vanne
+            entity: number.radiateur_salon_valve_position
+            name: Vanne pilotée (0–255)
             icon: mdi:valve
             grid_options:
               columns: 6
           - {<<: *tete, entity: climate.radiateur_entree, name: Entrée}
-          - {<<: *vanne, entity: sensor.radiateur_entree_pi_heating_demand}
+          - {<<: *vanne, entity: number.radiateur_entree_valve_position}
           - {<<: *tete, entity: climate.radiateur_cuisine, name: Cuisine}
-          - {<<: *vanne, entity: sensor.radiateur_cuisine_pi_heating_demand}
+          - {<<: *vanne, entity: number.radiateur_cuisine_valve_position}
           - {<<: *tete, entity: climate.radiateur_etage1_escalier, name: Étage 1 escalier}
-          - {<<: *vanne, entity: sensor.radiateur_etage1_escalier_pi_heating_demand}
+          - {<<: *vanne, entity: sensor.radiateur_etage1_escalier_pi_heating_demand, name: Vanne}
           - {<<: *tete, entity: climate.radiateur_etage1_fenetre, name: Étage 1 fenêtre}
-          - {<<: *vanne, entity: sensor.radiateur_etage1_fenetre_pi_heating_demand}
+          - {<<: *vanne, entity: sensor.radiateur_etage1_fenetre_pi_heating_demand, name: Vanne}
           - {<<: *tete, entity: climate.radiateur_alienor, name: Aliénor}
-          - {<<: *vanne, entity: sensor.radiateur_alienor_pi_heating_demand}
+          - {<<: *vanne, entity: sensor.radiateur_alienor_pi_heating_demand, name: Vanne}
           - {<<: *tete, entity: climate.radiateur_louison, name: Louison}
-          - {<<: *vanne, entity: sensor.radiateur_louison_pi_heating_demand}
+          - {<<: *vanne, entity: sensor.radiateur_louison_pi_heating_demand, name: Vanne}
           - {<<: *tete, entity: climate.radiateur_parents_nico, name: Parents Nico}
-          - {<<: *vanne, entity: sensor.radiateur_parents_nico_pi_heating_demand}
+          - {<<: *vanne, entity: sensor.radiateur_parents_nico_pi_heating_demand, name: Vanne}
           - {<<: *tete, entity: climate.radiateur_parents_caro, name: Parents Caro}
-          - {<<: *vanne, entity: sensor.radiateur_parents_caro_pi_heating_demand}
+          - {<<: *vanne, entity: sensor.radiateur_parents_caro_pi_heating_demand, name: Vanne}
           - type: entities
             title: Piles
             state_color: true
@@ -298,17 +300,23 @@ views:
               - entity: sensor.chauffage_pieces_en_demande
                 name: Pièces en chauffe
           - type: history-graph
-            title: Ouverture des vannes
+            title: Vannes pilotées par VTherm (position 0–255)
             hours_to_show: 24
             grid_options:
               columns: full
             entities:
-              - entity: sensor.radiateur_salon_pi_heating_demand
+              - entity: number.radiateur_salon_valve_position
                 name: Salon
-              - entity: sensor.radiateur_entree_pi_heating_demand
+              - entity: number.radiateur_entree_valve_position
                 name: Entrée
-              - entity: sensor.radiateur_cuisine_pi_heating_demand
+              - entity: number.radiateur_cuisine_valve_position
                 name: Cuisine
+          - type: history-graph
+            title: Demande des têtes autonomes
+            hours_to_show: 24
+            grid_options:
+              columns: full
+            entities:
               - entity: sensor.radiateur_etage1_escalier_pi_heating_demand
                 name: Étage 1 escalier
               - entity: sensor.radiateur_etage1_fenetre_pi_heating_demand

@@ -9,10 +9,12 @@
 # 0.4.0 : écran OLED retiré, les 3 LEDs suffisent.
 # 0.5.0 : écran OLED de retour, éteint par défaut et réveillé par un bouton
 #         rotatif. Les LEDs restent le voyant permanent (voir docs/boitier.md).
+# 0.5.1 : économie d'énergie du Wi-Fi désactivée. Installé près de la chaudière
+#         (−73 dBm), l'ESP restait associé à la box mais ne répondait plus.
 
 substitutions:
   watchdog_timeout_min: "15"
-  version: "0.5.0"
+  version: "0.5.1"
   # L'écran s'éteint après ce délai sans action sur le bouton (usure de l'OLED)
   screen_timeout_s: "30"
 
@@ -41,6 +43,10 @@ ota:
 wifi:
   ssid: !secret wifi_ssid
   password: !secret wifi_password
+  # Par défaut, la radio de l'ESP32 s'endort entre deux balises de la box. Avec un
+  # signal faible, il en rate et finit injoignable sans se croire déconnecté.
+  # Radio toujours éveillée : environ 100 mA de plus, sans importance sur secteur.
+  power_save_mode: none
 
   # Point d'accès de secours si le Wi-Fi est perdu
   ap:

@@ -263,6 +263,21 @@ Source : [`homeassistant/dashboards/chauffage.yaml`](../homeassistant/dashboards
 
 Le dashboard étant en mode stockage, HA garde sa configuration dans `.storage`. Après une modification du fichier source, le republier : le convertir en JSON, puis l'envoyer par le WebSocket `lovelace/config/save` avec `url_path: dashboard-chauffage`.
 
+### 7. Réglages de la chaudière
+
+Ces réglages se font sur la façade de la chaudière (notice MS 24 BIC, réf. 71.06199.02). HA ne les voit pas.
+
+| Réglage | Valeur | Depuis |
+|---|---|---|
+| Température de départ du chauffage | **65 °C** (56 °C auparavant) | 14 déc. 2026, 22:30 |
+| Température de l'eau chaude sanitaire | **57 °C** (un peu moins auparavant, valeur non relevée) | 14 déc. 2026, 22:30 |
+
+- **Régler** (§ 4, p. 5) : touches +/- **avec le symbole radiateur** pour le chauffage, touches +/- **avec le symbole robinet** pour l'eau chaude. Hors du menu I, sans validation. La plage du chauffage va de 30 à 85 °C, celle de l'eau chaude de 35 à 60 °C (p. 29).
+- **Lire** (§ 20, p. 17) : appui de 5 s sur **I**, puis défilement avec les +/- **de l'eau chaude**. `A00` donne la température du ballon, `A04` la consigne du chauffage, `A05` la température de départ réelle et `A06` la consigne de l'eau chaude. Le menu se ferme seul au bout de 3 min, ou par un nouvel appui de 5 s sur I.
+- **`A05` peut dépasser la consigne du chauffage.** Le 14 décembre à 22:30, il affichait 79 °C pour une consigne de 65 °C, alors que HA venait d'ouvrir le relais pour la nuit. C'était sans doute la chaudière qui réchauffait son ballon. Ce réchauffage ne dépend pas du relais, ce qui n'a pas été vérifié. Quelques minutes plus tard, `A00` valait 58 °C, soit le ballon à sa consigne de 57 °C, `A02` valait 0 (brûleur éteint) et `A05` était redescendu à 57 °C : c'est cohérent avec cette explication.
+- **Pourquoi 65 °C** : à 56 °C, le matin du 14 décembre, Parents est resté vanne à 100 % pendant 2 h pour ne gagner que 0,7 °C. Aucune pièce n'avait atteint 19 °C à 9:29. La MS 24 BIC n'est pas une chaudière à condensation : ses fumées sortent à 85 °C au minimum (p. 29). Un départ à 56 °C ramène sans doute un retour vers 45–50 °C. C'est sous le repère courant d'environ 55 °C, en dessous duquel les fumées condensent dans une chaudière classique, mais ce repère ne vient pas de la notice. Une eau plus chaude accentue en revanche les oscillations des pièces. On règle donc d'abord l'eau, puis `coef_int` de VTherm si une pièce oscille encore.
+- **À vérifier le 15 décembre au matin** : la vitesse de remontée de Parents, l'oscillation d'Étage 1 (19,0 → 18,4 → 19,0 °C entre 06:50 et 07:34 le 14 décembre) et le temps de chauffe du jour.
+
 ## Points de vigilance
 
 - **Toutes les vannes fermées alors que la chaudière tourne** : risque de surpression ou de surchauffe du circuit. La MS 24 BIC a un **by-pass automatique** avec clapet anti-retour (notice, schéma hydraulique), qui couvre ce cas. Garder quand même au moins un radiateur bien ouvert, par exemple dans la salle de bain.
@@ -286,6 +301,7 @@ Le dashboard étant en mode stockage, HA garde sa configuration dans `.storage`.
 ### Plus tard
 
 - **Secours local** : ajouter une sonde DS18B20 sur l'ESP et un `climate: thermostat` ESPHome hors-gel à environ 12 °C, actif seulement quand l'API HA est déconnectée.
+- **Sonde extérieure De Dietrich** sur les bornes M2 (1)-(2) de la chaudière (§ 26, p. 21). La température de départ suit alors une courbe climatique « kt », que la notice conseille de régler à 25 pour une maison moyennement isolée avec des radiateurs. L'eau serait moins chaude à la mi-saison et plus chaude par grand froid, et les vannes travailleraient dans une plage plus régulière.
 - **Forçage local sans HA** : l'écran ne peut forcer la chaudière qu'à travers HA. Un forçage local, utilisable quand HA est en panne, contournerait le watchdog : il faudrait au minimum le limiter à 30 min.
 
 ## Sources

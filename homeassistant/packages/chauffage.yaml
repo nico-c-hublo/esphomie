@@ -246,6 +246,13 @@ template:
       - name: "Chauffage nuit"
         unique_id: chauffage_nuit
         icon: mdi:weather-night
+        # Au démarrage de HA, les input_datetime valent « unknown » un
+        # instant : today_at() lèverait une erreur. HA évalue quand même les
+        # templates d'état et d'attribut, d'où les gardes has_value() plus bas.
+        availability: >
+          {{ has_value('input_datetime.chauffage_nuit_debut')
+             and has_value('input_datetime.chauffage_reveil_semaine')
+             and has_value('input_datetime.chauffage_reveil_weekend') }}
         state: >
           {% set t = now().strftime('%H:%M:%S') %}
           {% set debut = states('input_datetime.chauffage_nuit_debut') %}
@@ -253,7 +260,10 @@ template:
                                  if (now() + timedelta(hours=12)).isoweekday() in [6, 7]
                                  else 'input_datetime.chauffage_reveil_semaine') %}
           {% set avance = states('input_number.chauffage_anticipation_reveil') | int(0) %}
-          {% set fin = (today_at(reveil) - timedelta(minutes=avance)).strftime('%H:%M:%S') %}
+          {% set fin = (today_at(reveil) - timedelta(minutes=avance)).strftime('%H:%M:%S')
+                       if has_value('input_datetime.chauffage_reveil_semaine')
+                          and has_value('input_datetime.chauffage_reveil_weekend')
+                       else '00:00:00' %}
           {{ is_state('input_boolean.chauffage_programme_nuit', 'on')
              and debut > fin and (t >= debut or t < fin) }}
         attributes:
@@ -263,7 +273,10 @@ template:
                                    if (now() + timedelta(hours=12)).isoweekday() in [6, 7]
                                    else 'input_datetime.chauffage_reveil_semaine') %}
             {% set avance = states('input_number.chauffage_anticipation_reveil') | int(0) %}
-            {{ (today_at(reveil) - timedelta(minutes=avance)).strftime('%H:%M') }}
+            {{ (today_at(reveil) - timedelta(minutes=avance)).strftime('%H:%M')
+               if has_value('input_datetime.chauffage_reveil_semaine')
+                  and has_value('input_datetime.chauffage_reveil_weekend')
+               else none }}
 
       # Filet de sécurité : une pièce est à `ecart_forcage` sous sa consigne
       # depuis `delai_forcage` minutes. Une fois actif, il le reste jusqu'à ce
@@ -537,12 +550,17 @@ automation:
               {{ vannes | map('state_attr', 'max') | select('number')
                  | list | count == vannes | count }}
             timeout: "00:05:00"
-          - action: homeassistant.reload_config_entry
-            target:
-              entity_id:
+          # Recharger par cible (entity_id) est déprécié (fin en 2027.4) :
+          # une entrée de configuration par appel.
+          - repeat:
+              for_each:
                 - climate.salon_entree_cuisine
                 - climate.etage_1
                 - climate.alienor
                 - climate.louison
                 - climate.parents
-            continue_on_error: true
+              sequence:
+                - action: homeassistant.reload_config_entry
+                  data:
+                    entry_id: "{{ config_entry_id(repeat.item) }}"
+                  continue_on_error: true

@@ -154,6 +154,8 @@ Les presets et les seuils sont des entités de la configuration centrale, pas de
 | `number.central_configuration_number_activation_threshold` (nombre de têtes actives) | **0**, désactivé |
 | `number.central_configuration_power_activation_threshold` | **3** |
 
+**Exception, le RDC (Salon / Entrée / Cuisine)** : depuis le 14 décembre 2026, cette VTherm a ses **propres presets** (« utiliser la configuration centrale » décoché dans l'étape Presets). Son éco est à **16 °C** au lieu de 18 °C, parce que le RDC est inoccupé la nuit : la consigne sert de plancher, et les vannes restent fermées tant que la pièce ne descend pas jusque-là. Ses autres presets reprennent les valeurs centrales (`number.salon_entree_cuisine_preset_{frost,eco,comfort,boost}_temp` = 7 / 16 / 19 / 21 °C). Ils ne suivent plus la configuration centrale : un changement du confort central est à reporter à la main sur le RDC. Au décochage, VTherm crée ces entités à **7 °C**, ce qui met la pièce à 7 °C jusqu'à ce qu'on les règle. Les valeurs sont restaurées au redémarrage (`RestoreEntity`).
+
 VTherm allume la chaudière dès qu'un des deux seuils est atteint, et un seuil à 0 est désactivé. Le seuil en nombre de têtes ne convient pas ici, car une Spirit compte comme active dès que sa demande dépasse 0 %.
 
 **Une VTherm par pièce**, type « Thermostat sur un autre thermostat » (`over_climate`) :
@@ -161,7 +163,7 @@ VTherm allume la chaudière dès qu'un des deux seuils est atteint, et un seuil 
 - auto-régulation : **par position de vanne** (voir « Régulation par position de vanne » plus bas). Avant le 13 décembre 2026 au soir : par consigne, niveau `medium`, écart 0,5 °C, période 5 min ;
 - cocher « Utilisée par la chaudière centrale », sauf pour Lucas, dont l'Acova Taffetas est électrique. Même chose pour le bureau, dont la tête Zehnder est sans doute sur un radiateur électrique ;
 - fonctions : fenêtre seulement (détection automatique, réglages de la configuration centrale) ;
-- presets, fenêtre et avancé : « utiliser la configuration centrale » ;
+- presets, fenêtre et avancé : « utiliser la configuration centrale », sauf les presets du RDC (voir plus haut) ;
 - **puissance** (unité W) : c'est le poids de la pièce dans la décision d'allumer la chaudière. Elle compte en entier dès que l'ouverture calculée par VTherm dépasse le seuil d'ouverture (10 %).
 
   | VTherm | Têtes | Sonde | Puissance |
@@ -244,15 +246,16 @@ Dans le même package, sans planificateur HACS. Toutes les VTherm reliées à la
 | Situation | Preset | Température (configuration centrale) |
 |---|---|---|
 | Présence = « Vacances (hors-gel) » | `frost` | 7 °C |
-| Présence = « Absent (éco) » | `eco` | 18 °C |
-| Nuit (programme nuit actif) | `eco` | 18 °C |
+| Présence = « Absent (éco) » | `eco` | 18 °C, RDC 16 °C |
+| Nuit (programme nuit actif) | `eco` | 18 °C, RDC 16 °C |
 | Sinon | `comfort` | 19 °C |
 
 - `input_boolean.chauffage_programme_nuit` active la nuit. La nuit va de `input_datetime.chauffage_nuit_debut` (22:30) jusqu'au réveil **moins l'anticipation** `input_number.chauffage_anticipation_reveil` (45 min, le temps de remonter de l'éco au confort, à ajuster d'après les courbes). Le réveil est `input_datetime.chauffage_reveil_semaine` (6:30), ou `input_datetime.chauffage_reveil_weekend` (8:00) les samedis et dimanches matin. Le confort revient donc à 5:45 en semaine et à 7:15 le week-end. Le jour retenu est celui du prochain matin. `binary_sensor.chauffage_nuit` indique si la nuit est en cours, et son attribut `fin` donne l'heure de fin de la prochaine nuit. Il reste éteint si le début n'est pas après la fin (les heures doivent passer minuit).
 - `input_select.chauffage_absence` : Présent / Absent (éco) / Vacances (hors-gel), à régler à la main, car `person.caro` n'a pas de suivi de position. Si `input_datetime.chauffage_retour` est renseigné, l'automatisation « Chauffage : retour d'absence » repasse en Présent **2 h avant** le retour, pour que la maison soit chaude à l'arrivée. Une date de retour antérieure au début de l'absence est ignorée.
 - `sensor.chauffage_programme` donne le preset voulu (« Confort », « Éco (nuit) »…) ; son attribut `preset` est la valeur VTherm.
 - L'automatisation « Chauffage : programme » applique ce preset **à chaque changement** et au démarrage de HA. Un preset choisi à la main dans une pièce, par exemple confort la nuit pour un enfant malade, tient donc jusqu'au changement suivant.
-- Les températures des presets se règlent dans la configuration centrale de VTherm (`number.central_configuration_preset_*_temp`), aussi depuis le dashboard.
+- Les températures des presets se règlent dans la configuration centrale de VTherm (`number.central_configuration_preset_*_temp`), aussi depuis le dashboard. Le RDC a ses propres presets (§ 3) : son éco (`number.salon_entree_cuisine_preset_eco_temp`) est aussi sur le dashboard.
+- La nuit du 13 au 14 décembre (6–7 °C dehors, vannes fermées), le RDC est passé de 19,7 °C à 22:30 à 17,9 °C à 5:45. Par une nuit douce, l'éco à 16 °C ne déclenche donc pas de chauffe au RDC. Par grand froid il peut l'atteindre, et la remontée vers 19 °C prendra plus que l'anticipation actuelle (45 min) : à surveiller.
 - **Pas de valeur `initial` dans les helpers** : HA la réimposerait à chaque démarrage. Les heures ont été réglées une fois par le service `input_datetime.set_datetime`, et l'anticipation par `input_number.set_value`. Sans réglage, elles valent 00:00 et la nuit reste éteinte.
 
 ### 6. Dashboard

@@ -147,6 +147,15 @@ views:
             grid_options:
               columns: 12
           - type: tile
+            entity: number.salon_entree_cuisine_preset_eco_temp
+            name: Éco du RDC (presets propres)
+            icon: mdi:leaf
+            features:
+              - type: numeric-input
+                style: buttons
+            grid_options:
+              columns: 12
+          - type: tile
             entity: number.central_configuration_preset_frost_temp
             name: Hors-gel (vacances, fenêtre)
             icon: mdi:snowflake

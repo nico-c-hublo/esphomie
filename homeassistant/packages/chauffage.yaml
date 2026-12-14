@@ -489,6 +489,10 @@ automation:
       régulation par vanne ne démarre pas tant qu'elle n'a pas une position
       numérique pour chacune de ses vannes. On envoie donc 0 aux vannes
       inconnues ; VTherm envoie ensuite sa propre ouverture.
+      Au démarrage, on recharge aussi les VTherm une fois les vannes
+      disponibles : VTherm ne lit l'échelle des vannes (min/max, 0–255 pour
+      les Spirit) qu'à son initialisation et prend 0–100 si l'entité n'est
+      pas encore prête — il envoie alors 77 (30 %) pour une ouverture de 79 %.
     mode: single
     triggers:
       - trigger: homeassistant
@@ -511,11 +515,34 @@ automation:
       # Au démarrage, les entités MQTT n'existent pas encore : attendre
       # avant de regarder lesquelles sont inconnues.
       - delay: "{{ '00:01:00' if trigger.platform == 'homeassistant' else '00:00:00' }}"
-      - condition: template
-        value_template: "{{ vannes | select('is_state', 'unknown') | list | count > 0 }}"
-      - action: number.set_value
-        target:
-          entity_id: "{{ vannes | select('is_state', 'unknown') | list }}"
-        data:
-          value: 0
-        continue_on_error: true
+      - if:
+          - condition: template
+            value_template: "{{ vannes | select('is_state', 'unknown') | list | count > 0 }}"
+        then:
+          - action: number.set_value
+            target:
+              entity_id: "{{ vannes | select('is_state', 'unknown') | list }}"
+            data:
+              value: 0
+            continue_on_error: true
+      - if:
+          - condition: template
+            value_template: "{{ trigger.platform == 'homeassistant' }}"
+        then:
+          # Attendre que chaque vanne expose son échelle (attribut max), puis
+          # recharger les VTherm pour qu'elles la relisent. Après 5 min on
+          # recharge quand même : les vannes prêtes seront bien mises à
+          # l'échelle.
+          - wait_template: >-
+              {{ vannes | map('state_attr', 'max') | select('number')
+                 | list | count == vannes | count }}
+            timeout: "00:05:00"
+          - action: homeassistant.reload_config_entry
+            target:
+              entity_id:
+                - climate.salon_entree_cuisine
+                - climate.etage_1
+                - climate.alienor
+                - climate.louison
+                - climate.parents
+            continue_on_error: true

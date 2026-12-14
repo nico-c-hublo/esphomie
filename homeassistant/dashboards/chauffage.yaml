@@ -75,10 +75,11 @@ views:
             heading: Programme
             icon: mdi:calendar-clock
           - type: tile
-            entity: sensor.chauffage_programme
-            name: Preset en cours
-            grid_options:
-              columns: 12
+            entity: sensor.chauffage_programme_rdc
+            name: RDC
+          - type: tile
+            entity: sensor.chauffage_programme_chambres
+            name: Chambres et étage 1
           - type: tile
             entity: input_select.chauffage_absence
             name: Présence
@@ -95,14 +96,25 @@ views:
               - condition: state
                 entity: input_select.chauffage_absence
                 state_not: Présent
+          - type: heading
+            heading: Nuit
+            heading_style: subtitle
           - type: tile
             entity: input_boolean.chauffage_programme_nuit
             name: Programme nuit
             features:
               - type: toggle
+            grid_options:
+              columns: 12
           - type: tile
             entity: binary_sensor.chauffage_nuit
-            name: Nuit en cours
+            name: Nuit chambres
+            state_content:
+              - state
+              - fin
+          - type: tile
+            entity: binary_sensor.chauffage_nuit_rdc
+            name: Nuit RDC
             state_content:
               - state
               - fin
@@ -119,12 +131,63 @@ views:
             name: Réveil week-end
           - type: tile
             entity: input_number.chauffage_anticipation_reveil
-            name: Anticipation du réveil
+            name: Anticipation chambres (réveil, retour)
             features:
               - type: numeric-input
                 style: buttons
             grid_options:
               columns: 12
+          - type: tile
+            entity: input_number.chauffage_anticipation_rdc
+            name: Anticipation RDC (réveil)
+            features:
+              - type: numeric-input
+                style: buttons
+            grid_options:
+              columns: 12
+          - type: heading
+            heading: Journée sans personne dans les chambres
+            heading_style: subtitle
+          - type: tile
+            entity: input_boolean.chauffage_programme_journee
+            name: Programme journée (couper en vacances scolaires)
+            features:
+              - type: toggle
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: binary_sensor.chauffage_journee_chambres
+            name: Chambres vides
+            state_content:
+              - state
+              - fin
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: input_datetime.chauffage_journee_debut
+            name: Vides à partir de
+          - type: tile
+            entity: input_datetime.chauffage_journee_fin
+            name: Retour à
+          # Jours où les chambres sont vides : appuyer pour basculer.
+          - &jour
+            type: tile
+            entity: input_boolean.chauffage_journee_lundi
+            name: Lun
+            vertical: true
+            hide_state: true
+            tap_action:
+              action: toggle
+            icon_tap_action:
+              action: toggle
+            grid_options:
+              columns: 3
+          - {<<: *jour, entity: input_boolean.chauffage_journee_mardi, name: Mar}
+          - {<<: *jour, entity: input_boolean.chauffage_journee_mercredi, name: Mer}
+          - {<<: *jour, entity: input_boolean.chauffage_journee_jeudi, name: Jeu}
+          - {<<: *jour, entity: input_boolean.chauffage_journee_vendredi, name: Ven}
+          - {<<: *jour, entity: input_boolean.chauffage_journee_samedi, name: Sam}
+          - {<<: *jour, entity: input_boolean.chauffage_journee_dimanche, name: Dim}
           - type: heading
             heading: Températures des presets
             heading_style: subtitle
@@ -288,7 +351,11 @@ views:
               - entity: input_boolean.chauffage_forcage_manuel
                 name: Forçage manuel
               - entity: binary_sensor.chauffage_nuit
-                name: Nuit
+                name: Nuit chambres
+              - entity: binary_sensor.chauffage_nuit_rdc
+                name: Nuit RDC
+              - entity: binary_sensor.chauffage_journee_chambres
+                name: Chambres vides
           - type: history-graph
             title: Températures
             hours_to_show: 24

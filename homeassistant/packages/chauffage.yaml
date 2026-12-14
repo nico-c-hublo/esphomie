@@ -1,5 +1,5 @@
 # Pilotage économe de la chaudière (voir docs/chauffage.md, « 4. Pilotage économe »)
-# et programme nuit et absence (« 5. Programme nuit et absence »).
+# et programme par zone : nuit, journée et absence (« 5. Programme par zone »).
 #
 # Versatile Thermostat ne commande plus directement la chaudière : sa « chaudière
 # centrale » commande `input_boolean.vtherm_demande_chaudiere`, avec des seuils
@@ -29,9 +29,35 @@ input_boolean:
   chauffage_programme_nuit:
     name: "Chauffage : programme nuit"
     icon: mdi:weather-night
+  # Journée sans personne dans les chambres. À couper pendant les vacances
+  # scolaires.
+  chauffage_programme_journee:
+    name: "Chauffage : programme journée (chambres)"
+    icon: mdi:school-outline
+  chauffage_journee_lundi:
+    name: "Chauffage : chambres vides le lundi"
+    icon: mdi:calendar-today
+  chauffage_journee_mardi:
+    name: "Chauffage : chambres vides le mardi"
+    icon: mdi:calendar-today
+  chauffage_journee_mercredi:
+    name: "Chauffage : chambres vides le mercredi"
+    icon: mdi:calendar-today
+  chauffage_journee_jeudi:
+    name: "Chauffage : chambres vides le jeudi"
+    icon: mdi:calendar-today
+  chauffage_journee_vendredi:
+    name: "Chauffage : chambres vides le vendredi"
+    icon: mdi:calendar-today
+  chauffage_journee_samedi:
+    name: "Chauffage : chambres vides le samedi"
+    icon: mdi:calendar-today
+  chauffage_journee_dimanche:
+    name: "Chauffage : chambres vides le dimanche"
+    icon: mdi:calendar-today
 
-# Programme nuit et absence (voir docs/chauffage.md, « 5. Programme nuit et
-# absence »). Pas de valeur `initial` : HA la réimposerait à chaque démarrage.
+# Programme par zone (voir docs/chauffage.md, « 5. Programme par zone »).
+# Pas de valeur `initial` : HA la réimposerait à chaque démarrage.
 input_select:
   chauffage_absence:
     name: "Chauffage : présence"
@@ -60,6 +86,16 @@ input_datetime:
   chauffage_retour:
     name: "Chauffage : retour d'absence"
     has_date: true
+    has_time: true
+    icon: mdi:home-import-outline
+  chauffage_journee_debut:
+    name: "Chauffage : chambres vides à partir de"
+    has_date: false
+    has_time: true
+    icon: mdi:home-export-outline
+  chauffage_journee_fin:
+    name: "Chauffage : retour dans les chambres"
+    has_date: false
     has_time: true
     icon: mdi:home-import-outline
 
@@ -104,10 +140,21 @@ input_number:
     unit_of_measurement: min
     mode: box
     icon: mdi:timer-pause-outline
+  # Temps de remontée de l'éco au confort, par zone. L'id « reveil » date
+  # d'avant les zones : c'est l'anticipation des chambres (réveil et retour
+  # de la journée).
   chauffage_anticipation_reveil:
-    name: "Chauffage : anticipation du réveil"
+    name: "Chauffage : anticipation des chambres"
     min: 0
     max: 120
+    step: 5
+    unit_of_measurement: min
+    mode: box
+    icon: mdi:clock-fast
+  chauffage_anticipation_rdc:
+    name: "Chauffage : anticipation du RDC"
+    min: 0
+    max: 240
     step: 5
     unit_of_measurement: min
     mode: box
@@ -217,11 +264,43 @@ template:
           {% endfor %}
           {{ (ns.l | join(';'))[:255] }}
 
-      # Preset que le programme veut pour toutes les pièces, par priorité :
-      # absence, puis nuit, sinon confort. L'attribut `preset` est la valeur
-      # VTherm appliquée par l'automatisation « Chauffage : programme ».
-      - name: "Chauffage programme"
-        unique_id: chauffage_programme
+      # Preset voulu par zone, par priorité : vacances (hors-gel), absence
+      # (éco), nuit (éco), journée sans personne pour les chambres (éco),
+      # sinon confort. L'attribut `preset` est la valeur VTherm, et `pieces`
+      # la liste des VTherm de la zone : l'automatisation « Chauffage :
+      # programme » applique l'un aux autres. Une nouvelle VTherm doit être
+      # ajoutée à une zone. L'éco du RDC est à 16 °C (presets propres).
+      # Indisponibles tant qu'une entrée l'est : au démarrage ou à un
+      # rechargement, la nuit passe un instant à unavailable, et sans cette
+      # garde la zone afficherait « Confort » une fraction de seconde, que
+      # l'automatisation appliquerait (vu le 14/12 à 23:22).
+      - name: "Chauffage programme RDC"
+        unique_id: chauffage_programme_rdc
+        availability: >
+          {{ has_value('input_select.chauffage_absence')
+             and has_value('binary_sensor.chauffage_nuit_rdc') }}
+        icon: >
+          {{ {'frost': 'mdi:snowflake', 'eco': 'mdi:leaf', 'comfort': 'mdi:sofa'}[this.attributes.preset | default('comfort')] | default('mdi:sofa') }}
+        state: >
+          {% set a = states('input_select.chauffage_absence') %}
+          {% if a == 'Vacances (hors-gel)' %}Hors-gel (vacances)
+          {% elif a == 'Absent (éco)' %}Éco (absence)
+          {% elif is_state('binary_sensor.chauffage_nuit_rdc', 'on') %}Éco (nuit)
+          {% else %}Confort{% endif %}
+        attributes:
+          preset: >
+            {% set a = states('input_select.chauffage_absence') %}
+            {% if a == 'Vacances (hors-gel)' %}frost
+            {% elif a == 'Absent (éco)' or is_state('binary_sensor.chauffage_nuit_rdc', 'on') %}eco
+            {% else %}comfort{% endif %}
+          pieces: "{{ ['climate.salon_entree_cuisine'] }}"
+
+      - name: "Chauffage programme chambres"
+        unique_id: chauffage_programme_chambres
+        availability: >
+          {{ has_value('input_select.chauffage_absence')
+             and has_value('binary_sensor.chauffage_nuit')
+             and has_value('binary_sensor.chauffage_journee_chambres') }}
         icon: >
           {{ {'frost': 'mdi:snowflake', 'eco': 'mdi:leaf', 'comfort': 'mdi:sofa'}[this.attributes.preset | default('comfort')] | default('mdi:sofa') }}
         state: >
@@ -229,13 +308,17 @@ template:
           {% if a == 'Vacances (hors-gel)' %}Hors-gel (vacances)
           {% elif a == 'Absent (éco)' %}Éco (absence)
           {% elif is_state('binary_sensor.chauffage_nuit', 'on') %}Éco (nuit)
+          {% elif is_state('binary_sensor.chauffage_journee_chambres', 'on') %}Éco (journée)
           {% else %}Confort{% endif %}
         attributes:
           preset: >
             {% set a = states('input_select.chauffage_absence') %}
             {% if a == 'Vacances (hors-gel)' %}frost
-            {% elif a == 'Absent (éco)' or is_state('binary_sensor.chauffage_nuit', 'on') %}eco
+            {% elif a == 'Absent (éco)'
+                    or is_state('binary_sensor.chauffage_nuit', 'on')
+                    or is_state('binary_sensor.chauffage_journee_chambres', 'on') %}eco
             {% else %}comfort{% endif %}
+          pieces: "{{ ['climate.etage_1', 'climate.alienor', 'climate.louison', 'climate.parents'] }}"
 
   - binary_sensor:
       # Nuit du programme : du début de la nuit jusqu'au réveil moins
@@ -243,6 +326,8 @@ template:
       # week-end les samedis et dimanches matin. Le jour est celui du prochain
       # matin : le lendemain l'après-midi et le soir (now() + 12 h). Éteint si le programme nuit
       # est désactivé ou si les heures ne passent pas minuit (début ≤ fin).
+      # Celle-ci est la nuit des chambres (anticipation des chambres) ; celle
+      # du RDC suit, identique avec l'anticipation du RDC.
       - name: "Chauffage nuit"
         unique_id: chauffage_nuit
         icon: mdi:weather-night
@@ -277,6 +362,65 @@ template:
                if has_value('input_datetime.chauffage_reveil_semaine')
                   and has_value('input_datetime.chauffage_reveil_weekend')
                else none }}
+
+      - name: "Chauffage nuit RDC"
+        unique_id: chauffage_nuit_rdc
+        icon: mdi:weather-night
+        availability: >
+          {{ has_value('input_datetime.chauffage_nuit_debut')
+             and has_value('input_datetime.chauffage_reveil_semaine')
+             and has_value('input_datetime.chauffage_reveil_weekend') }}
+        state: >
+          {% set t = now().strftime('%H:%M:%S') %}
+          {% set debut = states('input_datetime.chauffage_nuit_debut') %}
+          {% set reveil = states('input_datetime.chauffage_reveil_weekend'
+                                 if (now() + timedelta(hours=12)).isoweekday() in [6, 7]
+                                 else 'input_datetime.chauffage_reveil_semaine') %}
+          {% set avance = states('input_number.chauffage_anticipation_rdc') | int(0) %}
+          {% set fin = (today_at(reveil) - timedelta(minutes=avance)).strftime('%H:%M:%S')
+                       if has_value('input_datetime.chauffage_reveil_semaine')
+                          and has_value('input_datetime.chauffage_reveil_weekend')
+                       else '00:00:00' %}
+          {{ is_state('input_boolean.chauffage_programme_nuit', 'on')
+             and debut > fin and (t >= debut or t < fin) }}
+        attributes:
+          # Heure de fin de la prochaine nuit (réveil − anticipation)
+          fin: >
+            {% set reveil = states('input_datetime.chauffage_reveil_weekend'
+                                   if (now() + timedelta(hours=12)).isoweekday() in [6, 7]
+                                   else 'input_datetime.chauffage_reveil_semaine') %}
+            {% set avance = states('input_number.chauffage_anticipation_rdc') | int(0) %}
+            {{ (today_at(reveil) - timedelta(minutes=avance)).strftime('%H:%M')
+               if has_value('input_datetime.chauffage_reveil_semaine')
+                  and has_value('input_datetime.chauffage_reveil_weekend')
+               else none }}
+
+      # Journée sans personne dans les chambres : du début de la journée
+      # jusqu'au retour moins l'anticipation des chambres, les jours cochés.
+      # Le jour est celui d'aujourd'hui. Éteint si le programme journée est
+      # coupé (vacances scolaires).
+      - name: "Chauffage journée chambres"
+        unique_id: chauffage_journee_chambres
+        icon: mdi:school-outline
+        availability: >
+          {{ has_value('input_datetime.chauffage_journee_debut')
+             and has_value('input_datetime.chauffage_journee_fin') }}
+        state: >
+          {% set t = now().strftime('%H:%M:%S') %}
+          {% set jour = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'][now().weekday()] %}
+          {% set debut = states('input_datetime.chauffage_journee_debut') %}
+          {% set avance = states('input_number.chauffage_anticipation_reveil') | int(0) %}
+          {% set fin = (today_at(states('input_datetime.chauffage_journee_fin')) - timedelta(minutes=avance)).strftime('%H:%M:%S')
+                       if has_value('input_datetime.chauffage_journee_fin') else '00:00:00' %}
+          {{ is_state('input_boolean.chauffage_programme_journee', 'on')
+             and is_state('input_boolean.chauffage_journee_' ~ jour, 'on')
+             and debut <= t < fin }}
+        attributes:
+          # Heure de retour au confort (retour − anticipation)
+          fin: >
+            {% set avance = states('input_number.chauffage_anticipation_reveil') | int(0) %}
+            {{ (today_at(states('input_datetime.chauffage_journee_fin')) - timedelta(minutes=avance)).strftime('%H:%M')
+               if has_value('input_datetime.chauffage_journee_fin') else none }}
 
       # Filet de sécurité : une pièce est à `ecart_forcage` sous sa consigne
       # depuis `delai_forcage` minutes. Une fois actif, il le reste jusqu'à ce
@@ -438,37 +582,41 @@ automation:
   - id: chauffage_programme
     alias: "Chauffage : programme"
     description: >-
-      Applique le preset de sensor.chauffage_programme (confort, éco la nuit ou
-      en absence, hors-gel en vacances) à toutes les VTherm reliées à la
-      chaudière et en mode heat. Ne réagit qu'aux changements : un preset
-      choisi à la main dans une pièce tient jusqu'au changement suivant.
+      Applique à chaque zone le preset de son capteur de programme (attribut
+      preset) sur ses VTherm (attribut pieces) en mode heat. Ne réagit qu'aux
+      changements : un preset choisi à la main dans une pièce tient jusqu'au
+      changement suivant de sa zone. Au démarrage de HA, applique les deux
+      zones.
     mode: queued
-    max: 3
+    max: 4
     triggers:
       - trigger: state
-        entity_id: sensor.chauffage_programme
+        entity_id:
+          - sensor.chauffage_programme_rdc
+          - sensor.chauffage_programme_chambres
         not_to: [unavailable, unknown]
       - trigger: homeassistant
         event: start
-    variables:
-      preset: "{{ state_attr('sensor.chauffage_programme', 'preset') }}"
-      cibles: >
-        {% set ns = namespace(l=[]) %}
-        {% for s in states.climate
-             if (s.attributes.configuration | default({})).is_used_by_central_boiler | default(false)
-             and s.state == 'heat'
-             and s.attributes.preset_mode != preset %}
-          {% set ns.l = ns.l + [s.entity_id] %}
-        {% endfor %}
-        {{ ns.l }}
-    conditions:
-      - "{{ preset in ['comfort', 'eco', 'frost'] and cibles | count > 0 }}"
     actions:
-      - action: climate.set_preset_mode
-        target:
-          entity_id: "{{ cibles }}"
-        data:
-          preset_mode: "{{ preset }}"
+      - repeat:
+          for_each: >
+            {{ [trigger.entity_id] if trigger.platform == 'state'
+               else ['sensor.chauffage_programme_rdc', 'sensor.chauffage_programme_chambres'] }}
+          sequence:
+            - variables:
+                preset: "{{ state_attr(repeat.item, 'preset') }}"
+                cibles: >
+                  {{ state_attr(repeat.item, 'pieces') | default([], true)
+                     | select('is_state', 'heat')
+                     | reject('is_state_attr', 'preset_mode', preset)
+                     | list }}
+            - if: "{{ preset in ['comfort', 'eco', 'frost'] and cibles | count > 0 }}"
+              then:
+                - action: climate.set_preset_mode
+                  target:
+                    entity_id: "{{ cibles }}"
+                  data:
+                    preset_mode: "{{ preset }}"
 
   - id: chauffage_retour_absence
     alias: "Chauffage : retour d'absence"

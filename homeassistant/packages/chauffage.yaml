@@ -564,3 +564,103 @@ automation:
                   data:
                     entry_id: "{{ config_entry_id(repeat.item) }}"
                   continue_on_error: true
+
+  - id: chauffage_trv_mode_vanne
+    alias: "Chauffage : têtes maintenues en mode vanne"
+    description: >-
+      Une tête Spirit qui redémarre (piles, coupure, retour sur le réseau
+      Zigbee) revient en trv_mode 2 : elle ignore alors valve_position et
+      régule seule sur sa consigne. Elle ne le signale pas : Zigbee2MQTT et
+      le select HA restent à 1 tant qu'on ne relit pas l'attribut. Le
+      14/12/2026, 5 têtes sur 9 étaient ainsi repassées en mode 2, toutes
+      après un device_announce.
+      On remet donc la tête en mode 1 quand elle s'annonce, et chaque heure
+      on relit le mode de toutes les têtes : un 2 lu fait passer le select à
+      « 2 », ce qui déclenche la même remise en mode 1. On renvoie ensuite à
+      la tête la dernière position écrite par VTherm.
+    mode: queued
+    max: 20
+    variables:
+      # Têtes pilotées par VTherm en régulation par vanne (noms Zigbee2MQTT).
+      tetes:
+        - radiateur_salon
+        - radiateur_entree
+        - radiateur_cuisine
+        - radiateur_etage1_escalier
+        - radiateur_etage1_fenetre
+        - radiateur_alienor
+        - radiateur_louison
+        - radiateur_parents_nico
+        - radiateur_parents_caro
+    triggers:
+      - trigger: mqtt
+        topic: zigbee2mqtt/bridge/event
+        id: annonce
+      - trigger: state
+        entity_id:
+          - select.radiateur_salon_trv_mode
+          - select.radiateur_entree_trv_mode
+          - select.radiateur_cuisine_trv_mode
+          - select.radiateur_etage1_escalier_trv_mode
+          - select.radiateur_etage1_fenetre_trv_mode
+          - select.radiateur_alienor_trv_mode
+          - select.radiateur_louison_trv_mode
+          - select.radiateur_parents_nico_trv_mode
+          - select.radiateur_parents_caro_trv_mode
+        to: "2"
+        id: mode_2
+      - trigger: time_pattern
+        minutes: 17
+        id: controle
+    actions:
+      - choose:
+          - conditions:
+              - condition: trigger
+                id: controle
+            sequence:
+              # Lecture sur la tête : Zigbee2MQTT publie le mode lu, et le
+              # select passe à « 2 » si la tête a décroché du mode vanne.
+              - repeat:
+                  for_each: "{{ tetes }}"
+                  sequence:
+                    - action: mqtt.publish
+                      data:
+                        topic: "zigbee2mqtt/{{ repeat.item }}/get"
+                        payload: '{"trv_mode": ""}'
+                    - delay: 2
+        default:
+          - variables:
+              tete: >-
+                {%- if trigger.id == 'annonce' -%}
+                  {{ (trigger.payload_json | default({})).get('data', {}).get('friendly_name', '') }}
+                {%- else -%}
+                  {{ trigger.entity_id | replace('select.', '') | replace('_trv_mode', '') }}
+                {%- endif -%}
+          - condition: template
+            value_template: >-
+              {{ trigger.id != 'annonce'
+                 or ((trigger.payload_json | default({})).get('type') == 'device_announce'
+                     and tete in tetes) }}
+          # Laisser la tête finir son démarrage avant de lui écrire.
+          - delay: "{{ 10 if trigger.id == 'annonce' else 0 }}"
+          - action: mqtt.publish
+            data:
+              topic: "zigbee2mqtt/{{ tete }}/set"
+              payload: '{"trv_mode": 1}'
+          - delay: 5
+          - variables:
+              position: "{{ states('number.' ~ tete ~ '_valve_position') }}"
+          - if:
+              - condition: template
+                value_template: "{{ position | is_number }}"
+            then:
+              - action: mqtt.publish
+                data:
+                  topic: "zigbee2mqtt/{{ tete }}/set"
+                  payload: '{"valve_position": {{ position | int }}}'
+          - action: logbook.log
+            data:
+              name: "Chauffage"
+              message: >-
+                {{ tete }} remise en mode vanne ({{ 'annonce' if trigger.id == 'annonce'
+                else 'mode 2 relu' }}), position {{ position }}

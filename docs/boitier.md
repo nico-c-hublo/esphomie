@@ -20,7 +20,7 @@ En 0.4.0, l'écran OLED SH1106 avait été retiré au profit des 3 LEDs : allum�
 | | Module 3 LEDs « feu tricolore » | Écran OLED + bouton rotatif |
 |---|---|---|
 | Rôle | Voyant permanent, lisible d'un coup d'œil | Détail à la demande |
-| Ce qu'il montre | Demande de chauffe, connexion HA, Wi-Fi perdu, watchdog déclenché | 5 pages : accueil, pièces, historique 24 h, forçage, système (voir chauffage.md, « Écran et bouton rotatif ») |
+| Ce qu'il montre | Demande de chauffe, connexion HA, Wi-Fi perdu, watchdog déclenché | 6 pages : accueil, mode, pièces, historique 24 h, forçage, système (voir chauffage.md, « Écran et bouton rotatif ») |
 | Allumé | Toujours | Seulement après un geste sur le bouton, 30 s. Il ne reste pas assez allumé pour marquer. |
 | Boîtier | 3 trous de 8,4 mm en colonne et deux plots | Fenêtre de 31 × 16 mm avec 4 plots, et un trou de 7,4 mm avec deux plots pour le bouton |
 | Câblage | 3 fils et une masse | Bus I²C à 4 fils, et 5 fils pour le bouton |

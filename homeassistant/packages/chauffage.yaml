@@ -58,12 +58,18 @@ input_boolean:
 
 # Programme par zone (voir docs/chauffage.md, « 5. Programme par zone »).
 # Pas de valeur `initial` : HA la réimposerait à chaque démarrage.
+# Mode choisi à la main (dashboard ou page Mode de l'écran de l'ESP). « Nuit
+# (éco) » met tout en éco tout de suite et repasse seul en « Présent » à la
+# fin de la nuit programmée (automatisation « Chauffage : fin de la nuit
+# manuelle »). L'écran de l'ESP connaît ces libellés : les changer aussi dans
+# climate.yaml (global mode_options).
 input_select:
   chauffage_absence:
-    name: "Chauffage : présence"
+    name: "Chauffage : mode"
     icon: mdi:home-export-outline
     options:
       - "Présent"
+      - "Nuit (éco)"
       - "Absent (éco)"
       - "Vacances (hors-gel)"
 
@@ -265,7 +271,7 @@ template:
           {{ (ns.l | join(';'))[:255] }}
 
       # Preset voulu par zone, par priorité : vacances (hors-gel), absence
-      # (éco), nuit (éco), journée sans personne pour les chambres (éco),
+      # (éco), nuit manuelle ou programmée (éco), journée sans personne pour les chambres (éco),
       # sinon confort. L'attribut `preset` est la valeur VTherm, et `pieces`
       # la liste des VTherm de la zone : l'automatisation « Chauffage :
       # programme » applique l'un aux autres. Une nouvelle VTherm doit être
@@ -285,13 +291,14 @@ template:
           {% set a = states('input_select.chauffage_absence') %}
           {% if a == 'Vacances (hors-gel)' %}Hors-gel (vacances)
           {% elif a == 'Absent (éco)' %}Éco (absence)
-          {% elif is_state('binary_sensor.chauffage_nuit_rdc', 'on') %}Éco (nuit)
+          {% elif a == 'Nuit (éco)' or is_state('binary_sensor.chauffage_nuit_rdc', 'on') %}Éco (nuit)
           {% else %}Confort{% endif %}
         attributes:
           preset: >
             {% set a = states('input_select.chauffage_absence') %}
             {% if a == 'Vacances (hors-gel)' %}frost
-            {% elif a == 'Absent (éco)' or is_state('binary_sensor.chauffage_nuit_rdc', 'on') %}eco
+            {% elif a in ['Absent (éco)', 'Nuit (éco)']
+                    or is_state('binary_sensor.chauffage_nuit_rdc', 'on') %}eco
             {% else %}comfort{% endif %}
           pieces: "{{ ['climate.salon_entree_cuisine'] }}"
 
@@ -307,14 +314,14 @@ template:
           {% set a = states('input_select.chauffage_absence') %}
           {% if a == 'Vacances (hors-gel)' %}Hors-gel (vacances)
           {% elif a == 'Absent (éco)' %}Éco (absence)
-          {% elif is_state('binary_sensor.chauffage_nuit', 'on') %}Éco (nuit)
+          {% elif a == 'Nuit (éco)' or is_state('binary_sensor.chauffage_nuit', 'on') %}Éco (nuit)
           {% elif is_state('binary_sensor.chauffage_journee_chambres', 'on') %}Éco (journée)
           {% else %}Confort{% endif %}
         attributes:
           preset: >
             {% set a = states('input_select.chauffage_absence') %}
             {% if a == 'Vacances (hors-gel)' %}frost
-            {% elif a == 'Absent (éco)'
+            {% elif a in ['Absent (éco)', 'Nuit (éco)']
                     or is_state('binary_sensor.chauffage_nuit', 'on')
                     or is_state('binary_sensor.chauffage_journee_chambres', 'on') %}eco
             {% else %}comfort{% endif %}
@@ -630,11 +637,34 @@ automation:
         value_template: >
           {% set r = states('input_datetime.chauffage_retour') %}
           {% set debut = states.input_select.chauffage_absence.last_changed %}
-          {% if not is_state('input_select.chauffage_absence', 'Présent')
+          {% if is_state('input_select.chauffage_absence', ['Absent (éco)', 'Vacances (hors-gel)'])
                 and as_datetime(r) is not none %}
             {% set retour = as_local(as_datetime(r)) %}
             {{ retour > debut and now() >= retour - timedelta(hours=2) }}
           {% else %}false{% endif %}
+    actions:
+      - action: input_select.select_option
+        target:
+          entity_id: input_select.chauffage_absence
+        data:
+          option: "Présent"
+
+  - id: chauffage_fin_nuit_manuelle
+    alias: "Chauffage : fin de la nuit manuelle"
+    description: >-
+      Le mode « Nuit (éco) » repasse en « Présent » à la première fin de nuit
+      programmée, celle de la zone qui se réveille le plus tôt (attribut fin
+      des deux capteurs de nuit) : l'autre zone reste en éco par sa propre
+      nuit jusqu'à sa fin. Choisi en journée, il dure donc jusqu'au matin
+      suivant. Marche aussi programme nuit coupé : les heures de fin restent
+      calculées.
+    mode: single
+    triggers:
+      - trigger: template
+        value_template: >
+          {{ is_state('input_select.chauffage_absence', 'Nuit (éco)')
+             and now().strftime('%H:%M') in [state_attr('binary_sensor.chauffage_nuit', 'fin'),
+                                             state_attr('binary_sensor.chauffage_nuit_rdc', 'fin')] }}
     actions:
       - action: input_select.select_option
         target:

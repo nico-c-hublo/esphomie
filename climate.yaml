@@ -14,12 +14,15 @@
 # 0.5.2 : l'écran affiche la progression d'une mise à jour par le Wi-Fi.
 # 0.5.3 : la page Forçage affiche « Refusé par HA » si l'appui reste sans effet.
 # 0.5.4 : noms des entités de la chaudière centrale tels que VTherm 12 les crée.
+# 0.6.0 : page Mode, pour choisir Présent / Nuit / Absent / Vacances.
 
 substitutions:
   watchdog_timeout_min: "15"
-  version: "0.5.4"
+  version: "0.6.0"
   # L'écran s'éteint après ce délai sans action sur le bouton (usure de l'OLED)
   screen_timeout_s: "30"
+  # Page Mode : un choix laissé en plan est annulé après ce délai
+  mode_choice_timeout_s: "10"
 
 esphome:
   name: esp-climate
@@ -111,8 +114,9 @@ globals:
     restore_value: no
     initial_value: "0"
 
-  # Interface : page affichée (0 Accueil, 1 Pièces, 2 Historique, 3 Forçage,
-  # 4 Système), défilement de la liste des pièces, écran allumé, dernière action.
+  # Interface : page affichée (0 Accueil, 1 Mode, 2 Pièces, 3 Historique,
+  # 4 Forçage, 5 Système), défilement de la liste des pièces, écran allumé,
+  # dernière action.
   - id: ui_page
     type: int
     restore_value: no
@@ -151,16 +155,29 @@ globals:
     restore_value: no
     initial_value: "0"
 
-  # Page Forçage : état du forçage avant l'appui, et vrai si HA ne l'a pas
-  # basculé dans les 3 s (action refusée, voir le script force_check).
+  # Page Forçage : état du forçage avant l'appui.
   - id: force_before
     type: bool
     restore_value: no
     initial_value: "false"
-  - id: force_refused
+  # Pages Forçage et Mode : vrai si HA n'a pas appliqué l'action dans les 3 s
+  # (action refusée, voir les scripts force_check et mode_check).
+  - id: action_refused
     type: bool
     restore_value: no
     initial_value: "false"
+
+  # Page Mode : les options de input_select.chauffage_absence, à l'identique
+  # (HA refuse une option inconnue), et l'option en cours de choix (-1 = pas
+  # de choix en cours : tourner change de page).
+  - id: mode_options
+    type: std::vector<std::string>
+    restore_value: no
+    initial_value: '{"Présent", "Nuit (éco)", "Absent (éco)", "Vacances (hors-gel)"}'
+  - id: mode_sel
+    type: int
+    restore_value: no
+    initial_value: "-1"
 
   # Historique 24 h pour la page « Historique » : 128 points de 675 s (une colonne
   # de pixels chacun). Température moyenne en dixièmes de °C (INT16_MIN = pas de
@@ -284,8 +301,14 @@ interval:
           if (now - id(ui_last_input_ms) > ${screen_timeout_s} * 1000UL) {
             id(ui_on) = false;
             id(ui_page) = 0;
+            id(mode_sel) = -1;
             id(screen).turn_off();
             return;
+          }
+          // Choix de mode abandonné : rien n'a été envoyé à HA
+          if (id(mode_sel) >= 0 && now - id(ui_last_input_ms) > ${mode_choice_timeout_s} * 1000UL) {
+            id(mode_sel) = -1;
+            id(ui_dirty) = true;
           }
           if (!id(ui_dirty) && now - id(ui_last_draw_ms) < 500) return;
           id(ui_dirty) = false;
@@ -314,6 +337,9 @@ interval:
 # Action sur le bouton rotatif. sens : +1 / -1 = rotation, 0 = appui.
 # Le premier geste ne fait que rallumer l'écran, sur la page Accueil.
 # Ne touche pas à l'écran : l'intervalle de l'écran le dessine et le rallume.
+# Page Mode : un appui ouvre le choix sur le mode actuel, tourner fait défiler
+# les modes, un second appui valide (l'action HA est envoyée par l'appui du
+# bouton, avant ce script) ou annule si HA s'est déconnecté entre-temps.
 script:
   - id: ui_input
     parameters:
@@ -322,16 +348,27 @@ script:
       - lambda: |-
           id(ui_last_input_ms) = millis();
           id(ui_dirty) = true;
-          id(force_refused) = false;  // le prochain geste efface le refus
+          id(action_refused) = false;  // le prochain geste efface le refus
+          const int n_modes = id(mode_options).size();
           if (!id(ui_on)) {
             id(ui_on) = true;
             id(ui_page) = 0;
+          } else if (sens != 0 && id(mode_sel) >= 0) {
+            id(mode_sel) = (id(mode_sel) + sens + n_modes) % n_modes;
           } else if (sens != 0) {
-            id(ui_page) = (id(ui_page) + sens + 5) % 5;
+            id(ui_page) = (id(ui_page) + sens + 6) % 6;
             id(ui_scroll) = 0;
           } else if (id(ui_page) == 1) {
+            if (id(mode_sel) >= 0) {
+              id(mode_sel) = -1;    // validé (ou abandonné sans HA)
+            } else if (api::global_api_server->is_connected()) {
+              const auto &opts = id(mode_options);
+              const auto it = std::find(opts.begin(), opts.end(), id(ha_mode).state);
+              id(mode_sel) = it == opts.end() ? 0 : it - opts.begin();
+            }
+          } else if (id(ui_page) == 2) {
             id(ui_scroll)++;        // page suivante de la liste des pièces
-          } else if (id(ui_page) != 3) {
+          } else if (id(ui_page) != 4) {
             id(ui_page) = 0;        // l'appui sur la page Forçage est traité à part
           }
 
@@ -346,7 +383,20 @@ script:
       - delay: 3s
       - lambda: |-
           if (id(ha_forcage).state != id(force_before)) return;
-          id(force_refused) = true;
+          id(action_refused) = true;
+          id(ui_dirty) = true;
+
+  # Même contrôle pour la page Mode : le mode de HA doit être celui choisi
+  # 3 s après la validation.
+  - id: mode_check
+    mode: restart
+    parameters:
+      choix: int
+    then:
+      - delay: 3s
+      - lambda: |-
+          if (id(ha_mode).state == id(mode_options)[choix]) return;
+          id(action_refused) = true;
           id(ui_dirty) = true;
 
 # Écran SH1106 1,3" en I²C (adresse 0x3C, vérifiée le 8 déc. 2026).
@@ -397,7 +447,7 @@ display:
       const bool api_ok = api::global_api_server->is_connected();
       const bool wifi_ok = wifi::global_wifi_component->is_connected();
       const bool heating = id(boiler_relay).state;
-      static const char *const TITLES[] = {"", "Pièces", "", "Forçage", "Système"};
+      static const char *const TITLES[] = {"", "Mode", "Pièces", "", "Forçage", "Système"};
 
       // ---- Mise à jour en cours : remplace toutes les pages ----
       if (id(ota_state) != 0) {
@@ -416,10 +466,10 @@ display:
         return;
       }
 
-      // Indicateur de page : 5 points en haut à droite
-      for (int i = 0; i < 5; i++) {
-        if (i == page) it.filled_rectangle(106 + 5 * i, 2, 3, 3);
-        else it.draw_pixel_at(107 + 5 * i, 3);
+      // Indicateur de page : 6 points en haut à droite
+      for (int i = 0; i < 6; i++) {
+        if (i == page) it.filled_rectangle(99 + 5 * i, 2, 3, 3);
+        else it.draw_pixel_at(100 + 5 * i, 3);
       }
 
       // Pièces, depuis « nom|température|consigne|état;… »
@@ -513,6 +563,55 @@ display:
           it.print(0, 52, id(f_small), "Pièces à consigne");
 
       } else if (page == 1) {
+        // ---- Mode (input_select.chauffage_absence) et preset de chaque zone ----
+        it.print(0, 0, id(f_bold), TITLES[page]);
+        if (!api_ok) {
+          it.print(0, 24, id(f_bold), "HA indisponible");
+          it.print(0, 36, id(f_small), "Changement impossible.");
+          return;
+        }
+        const auto &opts = id(mode_options);
+        if (id(mode_sel) >= 0) {
+          // Choix en cours : l'option choisie en blanc sur fond allumé
+          it.print(36, 0, id(f_small), "choisir");
+          for (int i = 0; i < (int) opts.size(); i++) {
+            const int y = 12 + 10 * i;
+            if (i == id(mode_sel)) {
+              it.filled_rectangle(0, y, 128, 11);
+              it.print(3, y, id(f_small), COLOR_OFF, opts[i].c_str());
+            } else {
+              it.print(3, y, id(f_small), opts[i].c_str());
+            }
+          }
+          it.print(0, 54, id(f_bold), "Appui : valider");
+          return;
+        }
+        if (id(action_refused)) {
+          it.print(0, 18, id(f_bold), "Refusé par HA");
+          it.print(0, 30, id(f_small), "Autoriser l'appareil à");
+          it.print(0, 40, id(f_small), "effectuer des actions HA");
+          it.print(0, 54, id(f_small), "(intégration ESPHome)");
+          return;
+        }
+        const std::string &m = id(ha_mode).state;
+        it.print(0, 16, id(f_bold), m.empty() ? "--" : m.c_str());
+        // Preset de chaque zone, sans la précision entre parenthèses si la
+        // ligne déborde (« Hors-gel (vacances) »)
+        auto zone = [&](int y, const char *label, const std::string &v) {
+          std::string txt = v.empty() ? "--" : v;
+          int x1, y1, wl, wv, h;
+          it.get_text_bounds(0, 0, label, id(f_small), TextAlign::TOP_LEFT, &x1, &y1, &wl, &h);
+          it.get_text_bounds(0, 0, txt.c_str(), id(f_small), TextAlign::TOP_LEFT, &x1, &y1, &wv, &h);
+          const size_t paren = txt.find(" (");
+          if (wl + 6 + wv > 128 && paren != std::string::npos) txt.resize(paren);
+          it.print(0, y, id(f_small), label);
+          it.print(127, y, id(f_small), TextAlign::TOP_RIGHT, txt.c_str());
+        };
+        zone(30, "RDC", id(ha_prog_rdc).state);
+        zone(40, "Chambres", id(ha_prog_chambres).state);
+        it.print(0, 54, id(f_bold), "Appui : changer");
+
+      } else if (page == 2) {
         // ---- Pièces : température / consigne, flamme = en chauffe ----
         it.print(0, 0, id(f_bold), TITLES[page]);
         if (!api_ok) it.print(42, 0, id(f_small), "(HA ?)");
@@ -538,7 +637,7 @@ display:
           if (rm.e == 'C') it.print(118, y, id(f_icon_s), "\U0000ef55");
         }
 
-      } else if (page == 2) {
+      } else if (page == 3) {
         // ---- Historique 24 h : température moyenne, temps de chauffe en barres ----
         const auto &t = id(hist_temp);
         const auto &h = id(hist_heat);
@@ -571,7 +670,7 @@ display:
           it.vertical_line(x, 64 - bh, bh);
         }
 
-      } else if (page == 3) {
+      } else if (page == 4) {
         // ---- Forçage manuel (input_boolean de HA, arrêt seul après 1 h) ----
         it.print(0, 0, id(f_bold), TITLES[page]);
         if (!api_ok) {
@@ -579,7 +678,7 @@ display:
           it.print(0, 36, id(f_small), "Forçage impossible.");
           return;
         }
-        if (id(force_refused)) {
+        if (id(action_refused)) {
           it.print(0, 18, id(f_bold), "Refusé par HA");
           it.print(0, 30, id(f_small), "Autoriser l'appareil à");
           it.print(0, 40, id(f_small), "effectuer des actions HA");
@@ -680,6 +779,7 @@ sensor:
 binary_sensor:
   # Appui sur le bouton rotatif (SW), GPIO14 vers GND.
   # Sur la page Forçage, écran allumé, l'appui bascule le forçage manuel dans HA.
+  # Sur la page Mode, l'appui qui valide un choix l'envoie à HA.
   # Il faut autoriser l'appareil à « effectuer des actions Home Assistant »
   # dans les options de l'intégration ESPHome.
   - platform: gpio
@@ -694,7 +794,24 @@ binary_sensor:
     on_press:
       - if:
           condition:
-            lambda: return id(ui_on) && id(ui_page) == 3;
+            lambda: |-
+              return id(ui_on) && id(ui_page) == 1 && id(mode_sel) >= 0
+                     && api::global_api_server->is_connected();
+          then:
+            - homeassistant.action:
+                action: input_select.select_option
+                data:
+                  entity_id: input_select.chauffage_absence
+                data_template:
+                  option: "{{ option }}"
+                variables:
+                  option: !lambda return id(mode_options)[id(mode_sel)];
+            - script.execute:
+                id: mode_check
+                choix: !lambda return id(mode_sel);
+      - if:
+          condition:
+            lambda: return id(ui_on) && id(ui_page) == 4;
           then:
             - if:
                 condition: api.connected
@@ -709,7 +826,7 @@ binary_sensor:
       # Après ui_input, qui efface un refus précédent
       - if:
           condition:
-            lambda: return id(ui_page) == 3 && api::global_api_server->is_connected();
+            lambda: return id(ui_page) == 4 && api::global_api_server->is_connected();
           then:
             - script.execute: force_check
 
@@ -719,6 +836,18 @@ binary_sensor:
     entity_id: input_boolean.chauffage_forcage_manuel
 
 text_sensor:
+  - platform: homeassistant
+    id: ha_mode
+    internal: true
+    entity_id: input_select.chauffage_absence
+  - platform: homeassistant
+    id: ha_prog_rdc
+    internal: true
+    entity_id: sensor.chauffage_programme_rdc
+  - platform: homeassistant
+    id: ha_prog_chambres
+    internal: true
+    entity_id: sensor.chauffage_programme_chambres
   - platform: homeassistant
     id: ha_raison
     internal: true

@@ -82,7 +82,7 @@ views:
             name: Chambres et étage 1
           - type: tile
             entity: input_select.chauffage_absence
-            name: Présence
+            name: Mode
             features:
               - type: select-options
             grid_options:
@@ -95,7 +95,9 @@ views:
             visibility:
               - condition: state
                 entity: input_select.chauffage_absence
-                state_not: Présent
+                state:
+                  - Absent (éco)
+                  - Vacances (hors-gel)
           - type: heading
             heading: Nuit
             heading_style: subtitle

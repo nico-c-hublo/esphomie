@@ -78,12 +78,13 @@ Au démarrage, les trois LEDs s'allument pendant 3 s pour vérifier qu'elles fon
 | Page | Contenu | Appui |
 |---|---|---|
 | Accueil | Chauffe ou arrêt, origine de la demande (VTherm, pièce froide, forçage), nombre de pièces en demande, puissance demandée / seuil, température moyenne, temps de chauffe du jour, pièce la plus froide par rapport à sa consigne. Si le watchdog s'est déclenché, l'alarme à la place. Si HA est déconnecté, ce que l'ESP sait seul : Wi-Fi, minutes avant la coupure de sécurité. | – |
+| Mode | Mode de `input_select.chauffage_absence` (Présent, Nuit, Absent, Vacances) et preset en cours de chaque zone (RDC, chambres), voir § 5 | Ouvre le choix sur le mode actuel : tourner fait défiler les modes, un second appui envoie le mode choisi à HA. Sans action pendant 10 s (`mode_choice_timeout_s`), le choix est annulé sans rien envoyer. Passe par HA comme le Forçage, avec le même « Refusé par HA » si le mode n'a pas changé 3 s après. Depuis la 0.6.0. |
 | Pièces | Température / consigne de chaque pièce reliée à la chaudière, flamme si elle chauffe, « arrêt » si sa VTherm est arrêtée. Lucas n'y est pas : son radiateur électrique n'est pas relié à la chaudière. | Page suivante de la liste, au-delà de 5 pièces |
 | Historique | Courbe de la température moyenne sur 24 h, avec le temps de chauffe en barres dessous. Gardée en mémoire seulement : elle repart de zéro au redémarrage de l'ESP. | – |
 | Forçage | État du forçage manuel | Active ou arrête `input_boolean.chauffage_forcage_manuel` (arrêt seul après 1 h). Passe par HA : impossible si HA est déconnecté. Si l'état ne change pas dans les 3 s, la page affiche « Refusé par HA » jusqu'au geste suivant. |
 | Système | Signal Wi-Fi, connexion HA, watchdog (minutes depuis la dernière confirmation), uptime, version, adresse IP | – |
 
-Sur les pages autres que Pièces et Forçage, l'appui ramène à l'Accueil. Les données des pièces viennent des sensors du package HA (voir § 4).
+Sur les pages autres que Mode, Pièces et Forçage, l'appui ramène à l'Accueil. Les données des pièces viennent des sensors du package HA (voir § 4).
 
 ### 2. Zigbee
 
@@ -254,15 +255,16 @@ Le preset est choisi par priorité :
 
 | Situation | Preset | RDC | Chambres |
 |---|---|---|---|
-| Présence = « Vacances (hors-gel) » | `frost` | 7 °C | 7 °C |
-| Présence = « Absent (éco) » | `eco` | 16 °C | 18 °C |
-| Nuit de la zone | `eco` | 16 °C | 18 °C |
+| Mode = « Vacances (hors-gel) » | `frost` | 7 °C | 7 °C |
+| Mode = « Absent (éco) » | `eco` | 16 °C | 18 °C |
+| Mode = « Nuit (éco) », ou nuit programmée de la zone | `eco` | 16 °C | 18 °C |
 | Journée sans personne (chambres seulement) | `eco` | — | 18 °C |
 | Sinon | `comfort` | 19 °C | 19 °C |
 
 - **Nuit.** `input_boolean.chauffage_programme_nuit` l'active. La nuit va de `input_datetime.chauffage_nuit_debut` (22:30) jusqu'au réveil **moins l'anticipation de la zone**. Le réveil est `input_datetime.chauffage_reveil_semaine` (6:30), ou `input_datetime.chauffage_reveil_weekend` (8:00) les samedis et dimanches matin, et le jour retenu est celui du prochain matin. Il y a une anticipation par zone, le temps de remonter de l'éco au confort : `input_number.chauffage_anticipation_reveil` pour les chambres (l'id date d'avant les zones) et `input_number.chauffage_anticipation_rdc` pour le RDC, toutes deux à 60 min le 14 décembre 2026. Le RDC part de plus bas (16 °C) : par grand froid, son anticipation devra sans doute être plus longue. `binary_sensor.chauffage_nuit` (chambres) et `binary_sensor.chauffage_nuit_rdc` indiquent si la nuit est en cours, et leur attribut `fin` donne l'heure de fin de la prochaine nuit. Ils restent éteints si le début n'est pas après la fin (les heures doivent passer minuit).
 - **Journée sans personne dans les chambres.** `input_boolean.chauffage_programme_journee` l'active : **le couper pendant les vacances scolaires**. Les jours sont cochés un par un (`input_boolean.chauffage_journee_lundi` … `_dimanche`, réglés sur lundi, mardi, jeudi et vendredi). La journée va de `input_datetime.chauffage_journee_debut` (9:00) jusqu'au retour `input_datetime.chauffage_journee_fin` (16:00) moins l'anticipation des chambres, soit un retour au confort à 15:00. `binary_sensor.chauffage_journee_chambres` indique si elle est en cours, et son attribut `fin` donne l'heure du retour au confort.
-- **Présence.** `input_select.chauffage_absence` : Présent / Absent (éco) / Vacances (hors-gel), à régler à la main, car `person.caro` n'a pas de suivi de position. Si `input_datetime.chauffage_retour` est renseigné, l'automatisation « Chauffage : retour d'absence » repasse en Présent **2 h avant** le retour, pour que la maison soit chaude à l'arrivée. Une date de retour antérieure au début de l'absence est ignorée.
+- **Mode.** `input_select.chauffage_absence` (l'id date d'avant le mode Nuit) : Présent / Nuit (éco) / Absent (éco) / Vacances (hors-gel), à régler à la main, depuis le dashboard ou la page Mode de l'écran de l'ESP, car `person.caro` n'a pas de suivi de position. L'écran connaît les libellés des options (global `mode_options` de `climate.yaml`) : les changer aux deux endroits. Si `input_datetime.chauffage_retour` est renseigné, l'automatisation « Chauffage : retour d'absence » repasse d'Absent ou Vacances en Présent **2 h avant** le retour, pour que la maison soit chaude à l'arrivée. Une date de retour antérieure au début de l'absence est ignorée.
+- **Nuit manuelle.** « Nuit (éco) » met les deux zones en éco tout de suite, pour se coucher plus tôt que le programme. L'automatisation « Chauffage : fin de la nuit manuelle » repasse en Présent à la première fin de nuit programmée des deux zones (attribut `fin` des capteurs de nuit) ; l'autre zone reste en éco par sa propre nuit jusqu'à sa fin. Choisie en journée, elle dure donc jusqu'au matin suivant. Elle fonctionne aussi programme nuit coupé, puisque les heures de fin restent calculées, mais les deux zones repassent alors en confort en même temps.
 - L'automatisation « Chauffage : programme » applique le preset d'une zone à ses VTherm en mode heat **à chaque changement du capteur de la zone**, et aux deux zones au démarrage de HA. Un preset choisi à la main dans une pièce, par exemple confort la nuit pour un enfant malade, tient donc jusqu'au changement suivant de sa zone.
 - **Les capteurs de zone sont indisponibles tant qu'une de leurs entrées l'est**, et l'automatisation ignore ce passage. Au démarrage ou à un rechargement des templates, la nuit passe un instant à `unavailable`. Sans cette garde, la zone affichait « Confort » une fraction de seconde. Le 14 décembre 2026 à 23:22, au déploiement des zones, ce « Confort » a été appliqué, et les 5 pièces sont passées en confort en pleine nuit jusqu'à ce qu'on relance le programme.
 - Les températures des presets se règlent dans la configuration centrale de VTherm (`number.central_configuration_preset_*_temp`), sauf pour le RDC, qui a ses propres presets (§ 3). Les deux éco sont sur le dashboard.

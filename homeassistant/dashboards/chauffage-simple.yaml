@@ -1,0 +1,105 @@
+# Dashboard « Chauffage simple » (voir docs/chauffage.md, « 6. Dashboard »).
+#
+# Commande de tous les jours : le mode de chauffage (présence, journée), les
+# températures relevées et le preset de chaque pièce. Le détail (chaudière,
+# programme, têtes, courbes) reste sur le dashboard « Chauffage ».
+#
+# Dashboard en mode stockage, publié comme chauffage.yaml :
+#   lovelace/config/save { url_path: "dashboard-chauffage-simple", config: <ce fichier> }
+# Ne contient que des cartes natives de HA (pas de HACS).
+
+title: Chauffage simple
+views:
+  - title: Chauffage
+    path: chauffage
+    icon: mdi:thermostat
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Mode de chauffage
+            icon: mdi:home-thermometer
+          - type: tile
+            entity: input_select.chauffage_absence
+            name: Présence
+            features:
+              - type: select-options
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: input_select.chauffage_journee_type
+            name: Journée
+            features:
+              - type: select-options
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: input_datetime.chauffage_retour
+            name: Retour (préchauffe 2 h avant)
+            grid_options:
+              columns: 12
+            visibility:
+              - condition: state
+                entity: input_select.chauffage_absence
+                state:
+                  - Absent (éco)
+                  - Départ (hors-gel)
+          - type: heading
+            heading: Preset en cours par zone
+            heading_style: subtitle
+          - &zone
+            type: tile
+            entity: sensor.chauffage_programme_rdc
+            name: RDC
+            vertical: true
+            grid_options:
+              columns: 4
+          - {<<: *zone, entity: sensor.chauffage_programme_parents, name: Parents}
+          - {<<: *zone, entity: sensor.chauffage_programme_enfants, name: Enfants}
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Températures
+            icon: mdi:thermometer
+          - type: tile
+            entity: sensor.temperature_exterieure
+            name: Extérieur
+          - type: tile
+            entity: switch.chaudiere_demande_de_chauffe
+            name: Chaudière
+            # Lecture seule : le relais est piloté par l'automatisation.
+            tap_action:
+              action: more-info
+            icon_tap_action:
+              action: more-info
+          # Par pièce : température relevée, consigne et preset. Un preset
+          # choisi ici tient jusqu'au prochain changement de la zone.
+          - &piece
+            type: tile
+            entity: climate.salon_entree_cuisine
+            name: Salon / Entrée / Cuisine
+            state_content:
+              - current_temperature
+              - temperature
+              - preset_mode
+            features:
+              - type: climate-preset-modes
+                style: icons
+                preset_modes: [comfort, eco, frost]
+            features_position: bottom
+            grid_options:
+              columns: 12
+          - {<<: *piece, entity: climate.etage_1, name: Étage 1}
+          - {<<: *piece, entity: climate.parents, name: Parents}
+          - {<<: *piece, entity: climate.alienor, name: Aliénor}
+          - {<<: *piece, entity: climate.louison, name: Louison}
+          - type: heading
+            heading: Tout le détail
+            heading_style: subtitle
+            icon: mdi:radiator
+            tap_action:
+              action: navigate
+              navigation_path: /dashboard-chauffage/chauffage

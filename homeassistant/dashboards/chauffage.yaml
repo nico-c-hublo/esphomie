@@ -78,11 +78,21 @@ views:
             entity: sensor.chauffage_programme_rdc
             name: RDC
           - type: tile
-            entity: sensor.chauffage_programme_chambres
-            name: Chambres et étage 1
+            entity: sensor.chauffage_programme_parents
+            name: Parents et palier
+          - type: tile
+            entity: sensor.chauffage_programme_enfants
+            name: Enfants
           - type: tile
             entity: input_select.chauffage_absence
-            name: Mode
+            name: Présence
+            features:
+              - type: select-options
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: input_select.chauffage_journee_type
+            name: Journée
             features:
               - type: select-options
             grid_options:
@@ -97,7 +107,7 @@ views:
                 entity: input_select.chauffage_absence
                 state:
                   - Absent (éco)
-                  - Vacances (hors-gel)
+                  - Départ (hors-gel)
           - type: heading
             heading: Nuit
             heading_style: subtitle
@@ -148,30 +158,34 @@ views:
             grid_options:
               columns: 12
           - type: heading
-            heading: Journée sans personne dans les chambres
+            heading: Journée de travail
             heading_style: subtitle
           - type: tile
-            entity: input_boolean.chauffage_programme_journee
-            name: Programme journée (couper en vacances scolaires)
-            features:
-              - type: toggle
-            grid_options:
-              columns: 12
-          - type: tile
             entity: binary_sensor.chauffage_journee_chambres
-            name: Chambres vides
+            name: Journée chambres
             state_content:
               - state
               - fin
-            grid_options:
-              columns: 12
+          - type: tile
+            entity: binary_sensor.chauffage_journee_rdc
+            name: Journée RDC
+            state_content:
+              - state
+              - midi
+              - fin
           - type: tile
             entity: input_datetime.chauffage_journee_debut
-            name: Vides à partir de
+            name: Départ
           - type: tile
             entity: input_datetime.chauffage_journee_fin
-            name: Retour à
-          # Jours où les chambres sont vides : appuyer pour basculer.
+            name: Retour
+          - type: tile
+            entity: input_datetime.chauffage_midi_debut
+            name: Déjeuner RDC de
+          - type: tile
+            entity: input_datetime.chauffage_midi_fin
+            name: à
+          # Jours de travail et d'école : appuyer pour basculer.
           - &jour
             type: tile
             entity: input_boolean.chauffage_journee_lundi
@@ -357,7 +371,9 @@ views:
               - entity: binary_sensor.chauffage_nuit_rdc
                 name: Nuit RDC
               - entity: binary_sensor.chauffage_journee_chambres
-                name: Chambres vides
+                name: Journée chambres
+              - entity: binary_sensor.chauffage_journee_rdc
+                name: Journée RDC
           - type: history-graph
             title: Températures
             hours_to_show: 24
@@ -366,6 +382,27 @@ views:
             entities:
               - entity: sensor.temperature_exterieure
                 name: Extérieur
+              - entity: sensor.temperature_salon_temperature
+                name: Salon
+              - entity: sensor.temperature_palier1_temperature
+                name: Étage 1
+              - entity: sensor.temperature_alienor_temperature
+                name: Aliénor
+              - entity: sensor.temperature_louison_temperature
+                name: Louison
+              - entity: sensor.temperature_parents_temperature
+                name: Parents
+          # Sans l'extérieur, pour lire l'écart entre pièces : sans bornes,
+          # l'axe se cale sur les valeurs intérieures. Pour un axe fixe :
+          # min_y_axis / max_y_axis (+ fit_y_data: true pour l'élargir si
+          # une valeur en sort).
+          - type: history-graph
+            title: Températures intérieures (écart entre pièces)
+            hours_to_show: 24
+            grid_options:
+              columns: full
+              rows: 8
+            entities:
               - entity: sensor.temperature_salon_temperature
                 name: Salon
               - entity: sensor.temperature_palier1_temperature

@@ -114,6 +114,14 @@ input_datetime:
     has_time: true
     icon: mdi:home-import-outline
   # Déjeuner au RDC les jours de travail
+  # Écrit par « Chauffage : pilotage chaudière » à chaque allumage, pour la
+  # marche minimale. Le last_changed du relais ne convient pas : il repart à
+  # zéro quand l'ESP se reconnecte (redémarrage de HA, coupure Wi-Fi).
+  chauffage_dernier_allumage:
+    name: "Chauffage : dernier allumage de la chaudière"
+    has_date: true
+    has_time: true
+    icon: mdi:fire-circle
   chauffage_midi_debut:
     name: "Chauffage : déjeuner au RDC à partir de"
     has_date: false
@@ -166,6 +174,25 @@ input_number:
     unit_of_measurement: min
     mode: box
     icon: mdi:timer-pause-outline
+  # Hystérésis : VTherm allume au seuil de la configuration centrale, mais
+  # n'éteint qu'une fois la puissance demandée passée sous ce seuil d'arrêt.
+  chauffage_seuil_arret:
+    name: "Chauffage : seuil d'arrêt de la chaudière"
+    min: 0.5
+    max: 10
+    step: 0.5
+    mode: box
+    icon: mdi:fire-off
+  # Les radiateurs du RDC ne chauffent qu'environ 30 min après l'allumage :
+  # une marche plus courte ne les réchauffe pas.
+  chauffage_marche_minimum:
+    name: "Chauffage : durée minimale de marche chaudière"
+    min: 0
+    max: 60
+    step: 5
+    unit_of_measurement: min
+    mode: box
+    icon: mdi:timer-play-outline
   # Temps de remontée de l'éco au confort, par zone. L'id « reveil » date
   # d'avant les zones : c'est l'anticipation des chambres (réveil et retour
   # de la journée).
@@ -548,18 +575,34 @@ template:
              and is_state('switch.chaudiere_demande_de_chauffe', 'off') }}
         delay_on: "{{ timedelta(minutes=states('input_number.chauffage_delai_alerte') | int(30)) }}"
 
+      # Demande VTherm avec hystérésis. VTherm allume et éteint au même seuil
+      # (entier, sans hystérésis : feature_central_boiler_manager.py, 12.0.0),
+      # si bien que des pièces quelques dixièmes sous leur consigne restaient
+      # sans chaudière avec une puissance juste sous le seuil. Une fois la
+      # demande VTherm apparue, on la tient tant que la puissance demandée
+      # reste au-dessus de `seuil_arret`.
+      - name: "Chauffage demande VTherm"
+        unique_id: chauffage_demande_vtherm
+        icon: mdi:radiator
+        state: >
+          {% set puissance = states('sensor.central_configuration_total_active_power_for_boiler') | float(0) %}
+          {% set arret = [states('input_number.chauffage_seuil_arret') | float(1.5),
+                          states('number.central_configuration_power_activation_threshold') | float(3)] | min %}
+          {{ is_state('input_boolean.vtherm_demande_chaudiere', 'on')
+             or (this.state == 'on' and puissance >= arret) }}
+
       # Décision finale : la chaudière doit-elle chauffer ?
       - name: "Chauffage besoin chaudière"
         unique_id: chauffage_besoin_chaudiere
         icon: mdi:fire
         state: >
-          {{ is_state('input_boolean.vtherm_demande_chaudiere', 'on')
+          {{ is_state('binary_sensor.chauffage_demande_vtherm', 'on')
              or is_state('binary_sensor.chauffage_forcage_piece_froide', 'on')
              or is_state('input_boolean.chauffage_forcage_manuel', 'on') }}
         attributes:
           raison: >
             {% set r = [] %}
-            {% if is_state('input_boolean.vtherm_demande_chaudiere', 'on') %}{% set r = r + ['vtherm'] %}{% endif %}
+            {% if is_state('binary_sensor.chauffage_demande_vtherm', 'on') %}{% set r = r + ['vtherm'] %}{% endif %}
             {% if is_state('binary_sensor.chauffage_forcage_piece_froide', 'on') %}{% set r = r + ['piece_froide'] %}{% endif %}
             {% if is_state('input_boolean.chauffage_forcage_manuel', 'on') %}{% set r = r + ['manuel'] %}{% endif %}
             {{ r | join(', ') if r else 'aucune' }}
@@ -580,7 +623,8 @@ automation:
     alias: "Chauffage : pilotage chaudière"
     description: >-
       Applique binary_sensor.chauffage_besoin_chaudiere au relais de l'ESP,
-      avec durée minimale d'arrêt et keep-alive toutes les 5 min (watchdog ESP).
+      avec durées minimales d'arrêt et de marche, et keep-alive toutes les
+      5 min (watchdog ESP).
     mode: queued
     max: 3
     triggers:
@@ -600,6 +644,12 @@ automation:
         {% if chaudiere == 'off' %}
           {{ ((now() - states.switch.chaudiere_demande_de_chauffe.last_changed).total_seconds() / 60) | round(1) }}
         {% else %}0{% endif %}
+      # Marche minimale : la chaudière reste allumée au moins `marche_minimum`
+      # minutes après son dernier allumage, même si le besoin disparaît avant.
+      maintien: >
+        {{ chaudiere == 'on'
+           and (now().timestamp() - state_attr('input_datetime.chauffage_dernier_allumage', 'timestamp') | float(0)) / 60
+               < states('input_number.chauffage_marche_minimum') | float(0) }}
       keepalive: "{{ trigger.id != 'tick' or now().minute % 5 == 0 }}"
     actions:
       - choose:
@@ -612,15 +662,20 @@ automation:
                 target:
                   entity_id: switch.chaudiere_demande_de_chauffe
                 continue_on_error: true
+              - action: input_datetime.set_datetime
+                target:
+                  entity_id: input_datetime.chauffage_dernier_allumage
+                data:
+                  timestamp: "{{ now().timestamp() }}"
           # Keep-alive : chaque turn_on repousse le watchdog de l'ESP
-          - conditions: "{{ besoin and chaudiere == 'on' and keepalive }}"
+          - conditions: "{{ (besoin or maintien) and chaudiere == 'on' and keepalive }}"
             sequence:
               - action: switch.turn_on
                 target:
                   entity_id: switch.chaudiere_demande_de_chauffe
                 continue_on_error: true
           # Extinction
-          - conditions: "{{ not besoin and chaudiere == 'on' }}"
+          - conditions: "{{ not besoin and not maintien and chaudiere == 'on' }}"
             sequence:
               - action: switch.turn_off
                 target:

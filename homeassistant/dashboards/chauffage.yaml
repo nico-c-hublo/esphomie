@@ -46,6 +46,12 @@ views:
             entity: number.central_configuration_power_activation_threshold
             name: Seuil d'allumage
           - type: tile
+            entity: input_number.chauffage_seuil_arret
+            name: Seuil d'arrêt
+          - type: tile
+            entity: input_number.chauffage_marche_minimum
+            name: Marche minimale
+          - type: tile
             entity: sensor.chauffage_pieces_en_demande
             name: Pièces en chauffe
           - type: tile
@@ -361,7 +367,9 @@ views:
               - entity: switch.chaudiere_demande_de_chauffe
                 name: Relais chaudière
               - entity: input_boolean.vtherm_demande_chaudiere
-                name: Demande VTherm
+                name: Demande VTherm (seuil seul)
+              - entity: binary_sensor.chauffage_demande_vtherm
+                name: Demande VTherm (avec seuil d'arrêt)
               - entity: binary_sensor.chauffage_forcage_piece_froide
                 name: Forçage pièce froide
               - entity: input_boolean.chauffage_forcage_manuel
@@ -422,7 +430,9 @@ views:
               - entity: sensor.central_configuration_total_active_power_for_boiler
                 name: Puissance demandée
               - entity: number.central_configuration_power_activation_threshold
-                name: Seuil
+                name: Seuil d'allumage
+              - entity: input_number.chauffage_seuil_arret
+                name: Seuil d'arrêt
               - entity: sensor.chauffage_pieces_en_demande
                 name: Pièces en chauffe
           - type: history-graph

@@ -18,7 +18,8 @@
                      VTherm « chaudière centrale » (seuil pondéré par pièce)
                                 │  input_boolean.vtherm_demande_chaudiere
                                 ▼
-                     Package HA « pilotage économe »   ◄── filet « pièce froide »,
+                     Package HA « pilotage économe »   ◄── seuil d'arrêt, marche mini,
+                                │                           filet « pièce froide »,
                                 │                           forçage manuel, alertes
                                 │  switch.turn_on / turn_off + keep-alive 5 min
                                 ▼
@@ -233,6 +234,8 @@ Fichier : [`homeassistant/packages/chauffage.yaml`](../homeassistant/packages/ch
    | `input_number.chauffage_ecart_alerte` | 0,5 °C |
    | `input_number.chauffage_delai_alerte` | 30 min |
    | `input_number.chauffage_arret_minimum` | 10 min |
+   | `input_number.chauffage_seuil_arret` | 1,5 |
+   | `input_number.chauffage_marche_minimum` | 30 min |
 
 Fonctionnement :
 - `sensor.temperature_exterieure` : la température de la météo `weather.forecast_maison`, pour la configuration centrale de VTherm.
@@ -240,8 +243,9 @@ Fonctionnement :
 - `binary_sensor.chauffage_forcage_piece_froide` (**filet de sécurité**) : une pièce est à au moins 1 °C sous sa consigne depuis 45 min. Il reste actif jusqu'à ce que toutes les pièces aient atteint leur consigne. Sans lui, une pièce seule pourrait ne jamais être chauffée.
 - `binary_sensor.chauffage_alerte_piece_froide` : une pièce est à au moins 0,5 °C sous sa consigne depuis 30 min, chaudière éteinte. Une notification HA s'affiche et disparaît d'elle-même.
 - `input_boolean.chauffage_forcage_manuel` : force la chaudière, puis s'arrête seul au bout d'une heure.
-- `binary_sensor.chauffage_besoin_chaudiere` : la décision finale (VTherm **ou** pièce froide **ou** forçage manuel). Son attribut `raison` en donne l'origine.
-- L'automatisation « Chauffage : pilotage chaudière » applique cette décision à `switch.chaudiere_demande_de_chauffe`. Elle respecte une durée minimale d'arrêt et envoie un keep-alive toutes les 5 min pour le watchdog de l'ESP.
+- `binary_sensor.chauffage_demande_vtherm` (**hystérésis**) : la demande de VTherm, tenue jusqu'à ce que la puissance demandée passe sous `input_number.chauffage_seuil_arret` (1,5). VTherm allume et éteint au même seuil, entier, sans hystérésis (`feature_central_boiler_manager.py`, 12.0.0). Le 17 décembre 2026, la chaudière s'est ainsi coupée à 10:27 avec une puissance de 2,84 : le salon est resté à 18,5 °C pour 19 °C, vannes ouvertes et radiateurs froids. Rejouées sur les températures du 14 au 17 décembre, les règles donnaient la chaudière en marche pendant 34 % des minutes où une pièce en confort était à 0,3 °C sous sa consigne avec un seuil unique de 3, contre 73 % avec arrêt sous 1,5, et 3,4 démarrages par jour au lieu de 6. Ce rejeu ignore que les pièces se seraient réchauffées : les pourcentages sont des majorants.
+- `binary_sensor.chauffage_besoin_chaudiere` : la décision finale (demande VTherm avec hystérésis **ou** pièce froide **ou** forçage manuel). Son attribut `raison` en donne l'origine.
+- L'automatisation « Chauffage : pilotage chaudière » applique cette décision à `switch.chaudiere_demande_de_chauffe`. Elle respecte une durée minimale d'arrêt et une durée minimale de marche (`input_number.chauffage_marche_minimum`, 30 min, comptée depuis `input_datetime.chauffage_dernier_allumage`, que l'automatisation écrit à chaque allumage : le `last_changed` du relais repart à zéro quand l'ESP se reconnecte), et envoie un keep-alive toutes les 5 min pour le watchdog de l'ESP. Les radiateurs du RDC ne chauffent qu'au bout de 17 à 38 min (température de la tête du salon, 14–17 décembre) : avant la marche minimale, 2 à 3 marches par jour duraient moins de 20 min.
 - `sensor.chaudiere_temps_de_chauffe_aujourd_hui` : le temps de chauffe par jour, l'indicateur pour mesurer les économies.
 - `sensor.chauffage_temperature_moyenne` : la moyenne simple des températures des pièces reliées à la chaudière.
 - `sensor.chauffage_pieces_en_demande` : le nombre de pièces dont la VTherm chauffe. À ne pas confondre avec `sensor.central_configuration_number_of_active_devices_for_boiler`, qui compte les têtes (l'étage 1 en a deux).
@@ -327,7 +331,7 @@ Ces réglages se font sur la façade de la chaudière (notice MS 24 BIC, réf. 7
 - **Toutes les vannes fermées alors que la chaudière tourne** : risque de surpression ou de surchauffe du circuit. La MS 24 BIC a un **by-pass automatique** avec clapet anti-retour (notice, schéma hydraulique), qui couvre ce cas. Garder quand même au moins un radiateur bien ouvert, par exemple dans la salle de bain.
 - **Post-circulation de 180 s après l'arrêt** (notice, p. 19) : les vannes pilotées sont en général déjà fermées à ce moment-là. Le 14 décembre, aux deux arrêts de 9:29 et 12:21, toutes étaient à 0 dans les 6 s, car c'est leur fermeture qui fait passer la puissance VTherm sous le seuil et couper le relais. Cette eau passe donc par le by-pass et par le radiateur de la salle de bain, qui n'a pas de tête pilotée et reste ouvert. Il n'est donc **pas utile de retarder la fermeture des vannes** de 180 s. Ce serait d'ailleurs contrarié par VTherm, d'après son code (12.0.0) : l'option « Réparer l'état incorrect », activée sur les 5 VTherm, renvoie la consigne de la vanne à chaque cycle de contrôle dès que l'écart dépasse 0,5. Une vanne rouverte par une automatisation serait donc refermée au cycle suivant (`feature_repair_incorrect_state_manager.py`, `underlyings.py` `check_and_repair`). Une telle réouverture ne relancerait pas la chaudière, car la puissance VTherm vient du pourcentage calculé par le TPI, pas de l'ouverture réelle (`feature_power_manager.py` `mean_cycle_power`). Elle coûterait en revanche deux mouvements de moteur de plus par arrêt à des têtes à piles.
 - **Panne de HA pendant l'hiver** : le watchdog coupe la chaudière, et la maison refroidit jusqu'au retour de HA. L'antigel intégré à la chaudière continue de fonctionner, mais il ne protège que la chaudière et le circuit, pas la maison : sous 5 °C de température de départ, le brûleur chauffe jusqu'à 30 °C (notice MS 24 BIC, § 22). Voir l'évolution « secours local » ci-dessous.
-- **Courts cycles** : ils sont limités par le délai d'activation de VTherm, la durée minimale d'arrêt du package et le délai de la chaudière avant rallumage (paramètre `F11`, 3 min par défaut, réglable jusqu'à 10 min).
+- **Courts cycles** : ils sont limités par le délai d'activation de VTherm, les durées minimales d'arrêt et de marche du package, le seuil d'arrêt et le délai de la chaudière avant rallumage (paramètre `F11`, 3 min par défaut, réglable jusqu'à 10 min).
 - **Pièce seule mal chauffée** : c'est le prix des seuils pondérés. Le filet « pièce froide » et l'alerte le compensent. Si une pièce déclenche souvent le forçage, augmenter sa puissance dans VTherm.
 
 ## Évolutions possibles

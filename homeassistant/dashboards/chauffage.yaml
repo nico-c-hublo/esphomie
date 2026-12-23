@@ -43,15 +43,6 @@ views:
             entity: sensor.central_configuration_total_active_power_for_boiler
             name: Demande VTherm
           - type: tile
-            entity: number.central_configuration_power_activation_threshold
-            name: Seuil d'allumage
-          - type: tile
-            entity: input_number.chauffage_seuil_arret
-            name: Seuil d'arrêt
-          - type: tile
-            entity: input_number.chauffage_marche_minimum
-            name: Marche minimale
-          - type: tile
             entity: sensor.chauffage_pieces_en_demande
             name: Pièces en chauffe
           - type: tile
@@ -74,6 +65,45 @@ views:
           - type: tile
             entity: binary_sensor.chauffage_alerte_piece_froide
             name: Alerte pièce froide
+          # Seuils du package : appuyer sur une tuile pour la régler.
+          # Allumage et arrêt se comparent à « Demande VTherm ».
+          - type: heading
+            heading: Seuils de la chaudière (demande VTherm)
+            heading_style: subtitle
+          - type: tile
+            entity: number.central_configuration_power_activation_threshold
+            name: Seuil d'allumage
+          - type: tile
+            entity: input_number.chauffage_seuil_arret
+            name: Seuil d'arrêt
+          - type: tile
+            entity: input_number.chauffage_marche_minimum
+            name: Marche minimale
+          - type: tile
+            entity: input_number.chauffage_arret_minimum
+            name: Arrêt minimal
+          # Ces écarts se comparent à « Plus grand écart ».
+          - type: heading
+            heading: Forçage pièce froide (écart à la consigne)
+            heading_style: subtitle
+          - &seuil
+            type: tile
+            entity: input_number.chauffage_ecart_forcage
+            name: Démarre à
+            vertical: true
+            grid_options:
+              columns: 4
+          - {<<: *seuil, entity: input_number.chauffage_delai_forcage, name: Au bout de}
+          - {<<: *seuil, entity: input_number.chauffage_ecart_liberation, name: S'arrête à}
+          - type: heading
+            heading: Alerte pièce froide (chaudière éteinte)
+            heading_style: subtitle
+          - type: tile
+            entity: input_number.chauffage_ecart_alerte
+            name: Alerte à
+          - type: tile
+            entity: input_number.chauffage_delai_alerte
+            name: Au bout de
 
       - type: grid
         cards:
@@ -139,14 +169,15 @@ views:
           - type: tile
             entity: input_datetime.chauffage_nuit_debut
             name: Début de la nuit
-            grid_options:
-              columns: 12
           - type: tile
             entity: input_datetime.chauffage_reveil_semaine
             name: Réveil semaine
+          # Vaut aussi tous les matins en « Vacances à la maison ».
           - type: tile
             entity: input_datetime.chauffage_reveil_weekend
-            name: Réveil week-end
+            name: Réveil week-end et vacances
+            grid_options:
+              columns: 12
           - type: tile
             entity: input_number.chauffage_anticipation_reveil
             name: Anticipation chambres (réveil, retour)
@@ -435,6 +466,20 @@ views:
                 name: Seuil d'arrêt
               - entity: sensor.chauffage_pieces_en_demande
                 name: Pièces en chauffe
+          # Le forçage démarre quand l'écart reste au-dessus du premier seuil
+          # pendant le délai, et s'arrête quand il repasse au second.
+          - type: history-graph
+            title: Forçage pièce froide (plus grand écart et seuils)
+            hours_to_show: 24
+            grid_options:
+              columns: full
+            entities:
+              - entity: sensor.chauffage_deficit_max
+                name: Plus grand écart
+              - entity: input_number.chauffage_ecart_forcage
+                name: Seuil de démarrage
+              - entity: input_number.chauffage_ecart_liberation
+                name: Seuil d'arrêt
           - type: history-graph
             title: Ouverture des vannes (position 0–255)
             hours_to_show: 24

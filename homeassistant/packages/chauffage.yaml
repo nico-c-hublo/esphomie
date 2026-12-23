@@ -142,6 +142,18 @@ input_number:
     unit_of_measurement: "°C"
     mode: box
     icon: mdi:thermometer-alert
+  # Une fois le filet actif, il s'arrête quand la pièce la plus froide n'est
+  # plus qu'à cet écart de sa consigne. À 0, il tenait la chaudière allumée
+  # toute la journée (17 h par jour les 21 et 22/12/2026) : le RDC se
+  # stabilise quelques dixièmes sous sa consigne et ne l'atteint pas.
+  chauffage_ecart_liberation:
+    name: "Chauffage : écart pour arrêter le forçage"
+    min: 0
+    max: 1
+    step: 0.1
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:thermometer-check
   chauffage_delai_forcage:
     name: "Chauffage : délai avant forçage"
     min: 10
@@ -418,7 +430,8 @@ template:
   - binary_sensor:
       # Nuit du programme : du début de la nuit jusqu'au réveil moins
       # l'anticipation (le temps de remonter en confort), avec le réveil du
-      # week-end les samedis et dimanches matin. Le jour est celui du prochain
+      # week-end les samedis et dimanches matin, et tous les matins en
+      # « Vacances à la maison ». Le jour est celui du prochain
       # matin : le lendemain l'après-midi et le soir (now() + 12 h). Éteint si le programme nuit
       # est désactivé ou si les heures ne passent pas minuit (début ≤ fin).
       # Celle-ci est la nuit des chambres (anticipation des chambres) ; celle
@@ -432,12 +445,14 @@ template:
         availability: >
           {{ has_value('input_datetime.chauffage_nuit_debut')
              and has_value('input_datetime.chauffage_reveil_semaine')
-             and has_value('input_datetime.chauffage_reveil_weekend') }}
+             and has_value('input_datetime.chauffage_reveil_weekend')
+             and has_value('input_select.chauffage_journee_type') }}
         state: >
           {% set t = now().strftime('%H:%M:%S') %}
           {% set debut = states('input_datetime.chauffage_nuit_debut') %}
           {% set reveil = states('input_datetime.chauffage_reveil_weekend'
                                  if (now() + timedelta(hours=12)).isoweekday() in [6, 7]
+                                    or is_state('input_select.chauffage_journee_type', 'Vacances à la maison')
                                  else 'input_datetime.chauffage_reveil_semaine') %}
           {% set avance = states('input_number.chauffage_anticipation_reveil') | int(0) %}
           {% set fin = (today_at(reveil) - timedelta(minutes=avance)).strftime('%H:%M:%S')
@@ -451,6 +466,7 @@ template:
           fin: >
             {% set reveil = states('input_datetime.chauffage_reveil_weekend'
                                    if (now() + timedelta(hours=12)).isoweekday() in [6, 7]
+                                      or is_state('input_select.chauffage_journee_type', 'Vacances à la maison')
                                    else 'input_datetime.chauffage_reveil_semaine') %}
             {% set avance = states('input_number.chauffage_anticipation_reveil') | int(0) %}
             {{ (today_at(reveil) - timedelta(minutes=avance)).strftime('%H:%M')
@@ -464,12 +480,14 @@ template:
         availability: >
           {{ has_value('input_datetime.chauffage_nuit_debut')
              and has_value('input_datetime.chauffage_reveil_semaine')
-             and has_value('input_datetime.chauffage_reveil_weekend') }}
+             and has_value('input_datetime.chauffage_reveil_weekend')
+             and has_value('input_select.chauffage_journee_type') }}
         state: >
           {% set t = now().strftime('%H:%M:%S') %}
           {% set debut = states('input_datetime.chauffage_nuit_debut') %}
           {% set reveil = states('input_datetime.chauffage_reveil_weekend'
                                  if (now() + timedelta(hours=12)).isoweekday() in [6, 7]
+                                    or is_state('input_select.chauffage_journee_type', 'Vacances à la maison')
                                  else 'input_datetime.chauffage_reveil_semaine') %}
           {% set avance = states('input_number.chauffage_anticipation_rdc') | int(0) %}
           {% set fin = (today_at(reveil) - timedelta(minutes=avance)).strftime('%H:%M:%S')
@@ -483,6 +501,7 @@ template:
           fin: >
             {% set reveil = states('input_datetime.chauffage_reveil_weekend'
                                    if (now() + timedelta(hours=12)).isoweekday() in [6, 7]
+                                      or is_state('input_select.chauffage_journee_type', 'Vacances à la maison')
                                    else 'input_datetime.chauffage_reveil_semaine') %}
             {% set avance = states('input_number.chauffage_anticipation_rdc') | int(0) %}
             {{ (today_at(reveil) - timedelta(minutes=avance)).strftime('%H:%M')
@@ -555,14 +574,16 @@ template:
 
       # Filet de sécurité : une pièce est à `ecart_forcage` sous sa consigne
       # depuis `delai_forcage` minutes. Une fois actif, il le reste jusqu'à ce
-      # que toutes les pièces aient atteint leur consigne (hystérésis).
+      # que toutes les pièces soient à `ecart_liberation` ou moins de leur
+      # consigne (hystérésis) ; VTherm finit seul la remontée.
       - name: "Chauffage forçage pièce froide"
         unique_id: chauffage_forcage_piece_froide
         icon: mdi:snowflake-thermometer
         state: >
           {% set d = states('sensor.chauffage_deficit_max') | float(0) %}
-          {{ d >= states('input_number.chauffage_ecart_forcage') | float(1)
-             or (this.state == 'on' and d > 0) }}
+          {% set forcage = states('input_number.chauffage_ecart_forcage') | float(1) %}
+          {% set liberation = [states('input_number.chauffage_ecart_liberation') | float(0.3), forcage] | min %}
+          {{ d >= forcage or (this.state == 'on' and d > liberation) }}
         delay_on: "{{ timedelta(minutes=states('input_number.chauffage_delai_forcage') | int(45)) }}"
 
       # Une pièce est sous sa consigne alors que la chaudière est éteinte.

@@ -1,0 +1,1040 @@
+# Pilotage économe de la chaudière (voir docs/chauffage.md, « 4. Pilotage économe »)
+# et programme par zone : nuit, journée, présence (« 5. Programme par zone »).
+#
+# Versatile Thermostat ne commande plus directement la chaudière : sa « chaudière
+# centrale » commande `input_boolean.vtherm_demande_chaudiere`, avec des seuils
+# pondérés pour qu'une petite pièce seule ne suffise pas à l'allumer.
+# Ce package décide ensuite du vrai `switch.chaudiere_demande_de_chauffe` (ESP32) :
+#   - marche si VTherm le demande, OU si une pièce est trop froide depuis trop
+#     longtemps (filet de sécurité), OU si le forçage manuel est actif ;
+#   - durée minimale d'arrêt pour éviter les cycles courts ;
+#   - keep-alive toutes les 5 min pour le watchdog de l'ESP ;
+#   - alerte si une pièce reste sous sa consigne alors que la chaudière est éteinte.
+#
+# Les pièces sont trouvées automatiquement : toutes les VTherm en mode `heat`
+# dont la case « Utilisée par la chaudière centrale » est cochée.
+#
+# Installation : dans configuration.yaml
+#   homeassistant:
+#     packages: !include_dir_named packages
+# puis copier ce fichier dans <config>/packages/.
+
+input_boolean:
+  vtherm_demande_chaudiere:
+    name: "VTherm : demande chaudière"
+    icon: mdi:radiator
+  chauffage_forcage_manuel:
+    name: "Chauffage : forçage manuel"
+    icon: mdi:fire-alert
+  chauffage_programme_nuit:
+    name: "Chauffage : programme nuit"
+    icon: mdi:weather-night
+  # Jours de travail et d'école : la journée se passe hors de la maison,
+  # sauf le déjeuner au RDC (voir input_select.chauffage_journee_type).
+  chauffage_journee_lundi:
+    name: "Chauffage : journée de travail le lundi"
+    icon: mdi:calendar-today
+  chauffage_journee_mardi:
+    name: "Chauffage : journée de travail le mardi"
+    icon: mdi:calendar-today
+  chauffage_journee_mercredi:
+    name: "Chauffage : journée de travail le mercredi"
+    icon: mdi:calendar-today
+  chauffage_journee_jeudi:
+    name: "Chauffage : journée de travail le jeudi"
+    icon: mdi:calendar-today
+  chauffage_journee_vendredi:
+    name: "Chauffage : journée de travail le vendredi"
+    icon: mdi:calendar-today
+  chauffage_journee_samedi:
+    name: "Chauffage : journée de travail le samedi"
+    icon: mdi:calendar-today
+  chauffage_journee_dimanche:
+    name: "Chauffage : journée de travail le dimanche"
+    icon: mdi:calendar-today
+
+# Programme par zone (voir docs/chauffage.md, « 5. Programme par zone »).
+# Pas de valeur `initial` : HA la réimposerait à chaque démarrage.
+# Deux réglages à la main (dashboard ou écran de l'ESP), indépendants :
+# - la présence : « Nuit (éco) » met tout en éco tout de suite et repasse seul
+#   en « Présent » à la fin de la nuit programmée (automatisation « Chauffage :
+#   fin de la nuit manuelle ») ; « Départ (hors-gel) » = maison vide ;
+# - le type de journée, qui dit qui est là les jours de travail cochés :
+#   « Travail » (personne, sauf le déjeuner au RDC), « Télétravail » (RDC,
+#   palier et chambre parents occupés ; repasse seul en « Travail » à la fin
+#   de la journée) ou « Vacances à la maison » (tout le monde, toute la journée).
+# L'écran de l'ESP connaît ces libellés : les changer aussi dans climate.yaml
+# (globals presence_options et journee_options).
+input_select:
+  chauffage_absence:
+    name: "Chauffage : présence"
+    icon: mdi:home-export-outline
+    options:
+      - "Présent"
+      - "Nuit (éco)"
+      - "Absent (éco)"
+      - "Départ (hors-gel)"
+  chauffage_journee_type:
+    name: "Chauffage : journée"
+    icon: mdi:briefcase-outline
+    options:
+      - "Travail"
+      - "Télétravail"
+      - "Vacances à la maison"
+
+input_datetime:
+  chauffage_nuit_debut:
+    name: "Chauffage : début de la nuit"
+    has_date: false
+    has_time: true
+    icon: mdi:weather-night
+  chauffage_reveil_semaine:
+    name: "Chauffage : réveil en semaine"
+    has_date: false
+    has_time: true
+    icon: mdi:weather-sunset-up
+  chauffage_reveil_weekend:
+    name: "Chauffage : réveil le week-end"
+    has_date: false
+    has_time: true
+    icon: mdi:weather-sunset-up
+  chauffage_retour:
+    name: "Chauffage : retour d'absence"
+    has_date: true
+    has_time: true
+    icon: mdi:home-import-outline
+  chauffage_journee_debut:
+    name: "Chauffage : départ de la maison"
+    has_date: false
+    has_time: true
+    icon: mdi:home-export-outline
+  chauffage_journee_fin:
+    name: "Chauffage : retour à la maison"
+    has_date: false
+    has_time: true
+    icon: mdi:home-import-outline
+  # Déjeuner au RDC les jours de travail
+  # Écrit par « Chauffage : pilotage chaudière » à chaque allumage, pour la
+  # marche minimale. Le last_changed du relais ne convient pas : il repart à
+  # zéro quand l'ESP se reconnecte (redémarrage de HA, coupure Wi-Fi).
+  chauffage_dernier_allumage:
+    name: "Chauffage : dernier allumage de la chaudière"
+    has_date: true
+    has_time: true
+    icon: mdi:fire-circle
+  chauffage_midi_debut:
+    name: "Chauffage : déjeuner au RDC à partir de"
+    has_date: false
+    has_time: true
+    icon: mdi:silverware-fork-knife
+  chauffage_midi_fin:
+    name: "Chauffage : fin du déjeuner au RDC"
+    has_date: false
+    has_time: true
+    icon: mdi:silverware-fork-knife
+
+input_number:
+  chauffage_ecart_forcage:
+    name: "Chauffage : écart pour forcer la chaudière"
+    min: 0.5
+    max: 3
+    step: 0.1
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:thermometer-alert
+  # Une fois le filet actif, il s'arrête quand la pièce la plus froide n'est
+  # plus qu'à cet écart de sa consigne. À 0, il tenait la chaudière allumée
+  # toute la journée (17 h par jour les 21 et 22/12/2026) : le RDC se
+  # stabilise quelques dixièmes sous sa consigne et ne l'atteint pas.
+  chauffage_ecart_liberation:
+    name: "Chauffage : écart pour arrêter le forçage"
+    min: 0
+    max: 1
+    step: 0.1
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:thermometer-check
+  chauffage_delai_forcage:
+    name: "Chauffage : délai avant forçage"
+    min: 10
+    max: 240
+    step: 5
+    unit_of_measurement: min
+    mode: box
+    icon: mdi:timer-alert-outline
+  chauffage_ecart_alerte:
+    name: "Chauffage : écart pour alerter"
+    min: 0.2
+    max: 3
+    step: 0.1
+    unit_of_measurement: "°C"
+    mode: box
+    icon: mdi:thermometer-low
+  chauffage_delai_alerte:
+    name: "Chauffage : délai avant alerte"
+    min: 5
+    max: 240
+    step: 5
+    unit_of_measurement: min
+    mode: box
+    icon: mdi:timer-outline
+  chauffage_arret_minimum:
+    name: "Chauffage : durée minimale d'arrêt chaudière"
+    min: 0
+    max: 30
+    step: 1
+    unit_of_measurement: min
+    mode: box
+    icon: mdi:timer-pause-outline
+  # Hystérésis : VTherm allume au seuil de la configuration centrale, mais
+  # n'éteint qu'une fois la puissance demandée passée sous ce seuil d'arrêt.
+  chauffage_seuil_arret:
+    name: "Chauffage : seuil d'arrêt de la chaudière"
+    min: 0.5
+    max: 10
+    step: 0.5
+    mode: box
+    icon: mdi:fire-off
+  # Les radiateurs du RDC ne chauffent qu'environ 30 min après l'allumage :
+  # une marche plus courte ne les réchauffe pas.
+  chauffage_marche_minimum:
+    name: "Chauffage : durée minimale de marche chaudière"
+    min: 0
+    max: 60
+    step: 5
+    unit_of_measurement: min
+    mode: box
+    icon: mdi:timer-play-outline
+  # Temps de remontée de l'éco au confort, par zone. L'id « reveil » date
+  # d'avant les zones : c'est l'anticipation des chambres (réveil et retour
+  # de la journée).
+  chauffage_anticipation_reveil:
+    name: "Chauffage : anticipation des chambres"
+    min: 0
+    max: 120
+    step: 5
+    unit_of_measurement: min
+    mode: box
+    icon: mdi:clock-fast
+  chauffage_anticipation_rdc:
+    name: "Chauffage : anticipation du RDC"
+    min: 0
+    max: 240
+    step: 5
+    unit_of_measurement: min
+    mode: box
+    icon: mdi:clock-fast
+
+template:
+  - sensor:
+      # Température extérieure pour la configuration centrale de VTherm, qui
+      # en exige une (auto-TPI, coefficient extérieur). Faute de sonde
+      # dehors, elle vient de la météo.
+      - name: "Température extérieure"
+        unique_id: temperature_exterieure_meteo
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        icon: mdi:home-thermometer-outline
+        state: "{{ state_attr('weather.forecast_maison', 'temperature') }}"
+        availability: "{{ state_attr('weather.forecast_maison', 'temperature') is number }}"
+
+      # Plus grand écart « consigne − température » parmi les pièces reliées
+      # à la chaudière. 0 si toutes les pièces sont à leur consigne.
+      - name: "Chauffage déficit max"
+        unique_id: chauffage_deficit_max
+        unit_of_measurement: "°C"
+        state_class: measurement
+        icon: mdi:thermometer-minus
+        state: >
+          {% set ns = namespace(max=0.0) %}
+          {% for s in states.climate
+               if (s.attributes.configuration | default({})).is_used_by_central_boiler | default(false)
+               and s.state == 'heat'
+               and s.attributes.current_temperature is number
+               and s.attributes.temperature is number %}
+            {% set ns.max = [ns.max, s.attributes.temperature - s.attributes.current_temperature] | max %}
+          {% endfor %}
+          {{ ns.max | round(1) }}
+        attributes:
+          # Pièces sous leur consigne, la plus froide en premier
+          pieces: >
+            {% set ns = namespace(l=[]) %}
+            {% for s in states.climate
+                 if (s.attributes.configuration | default({})).is_used_by_central_boiler | default(false)
+                 and s.state == 'heat'
+                 and s.attributes.current_temperature is number
+                 and s.attributes.temperature is number
+                 and s.attributes.temperature > s.attributes.current_temperature %}
+              {% set ns.l = ns.l + [{
+                   'nom': s.name,
+                   'temperature': s.attributes.current_temperature,
+                   'consigne': s.attributes.temperature,
+                   'ecart': (s.attributes.temperature - s.attributes.current_temperature) | round(1)}] %}
+            {% endfor %}
+            {{ ns.l | sort(attribute='ecart', reverse=true) }}
+
+      # Moyenne simple des températures des pièces reliées à la chaudière,
+      # quel que soit leur mode. Lucas (radiateur électrique) n'en fait pas partie.
+      - name: "Chauffage température moyenne"
+        unique_id: chauffage_temperature_moyenne
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        icon: mdi:home-thermometer
+        state: >
+          {% set ns = namespace(l=[]) %}
+          {% for s in states.climate
+               if (s.attributes.configuration | default({})).is_used_by_central_boiler | default(false)
+               and s.attributes.current_temperature is number %}
+            {% set ns.l = ns.l + [s.attributes.current_temperature] %}
+          {% endfor %}
+          {{ (ns.l | sum / ns.l | count) | round(1) if ns.l else none }}
+
+      # Nombre de pièces (VTherm) en chauffe. À ne pas confondre avec
+      # sensor.central_configuration_number_of_active_devices_for_boiler, qui compte les têtes.
+      - name: "Chauffage pièces en demande"
+        unique_id: chauffage_pieces_en_demande
+        state_class: measurement
+        icon: mdi:radiator
+        state: >
+          {% set ns = namespace(n=0) %}
+          {% for s in states.climate
+               if (s.attributes.configuration | default({})).is_used_by_central_boiler | default(false)
+               and s.state == 'heat'
+               and s.attributes.hvac_action == 'heating' %}
+            {% set ns.n = ns.n + 1 %}
+          {% endfor %}
+          {{ ns.n }}
+
+      # Résumé compact des pièces pour l'écran de l'ESP (climate.yaml) :
+      #   « nom|température|consigne|état;… », trié par nom.
+      #   état : C = en chauffe, A = en attente (mode heat), O = arrêt.
+      # Le nom est coupé au premier « / » et à 9 caractères.
+      # Inutile dans l'historique : l'exclure du recorder si on le souhaite.
+      - name: "Chauffage pièces écran"
+        unique_id: chauffage_pieces_ecran
+        icon: mdi:format-list-text
+        state: >
+          {% set ns = namespace(l=[]) %}
+          {% for s in states.climate | sort(attribute='name')
+               if (s.attributes.configuration | default({})).is_used_by_central_boiler | default(false) %}
+            {% set t = s.attributes.current_temperature %}
+            {% set c = s.attributes.temperature %}
+            {% set e = 'O' if s.state != 'heat' else ('C' if s.attributes.hvac_action == 'heating' else 'A') %}
+            {% set ns.l = ns.l + [(s.name.split('/')[0] | trim)[:9]
+                 ~ '|' ~ (t | round(1) if t is number else '')
+                 ~ '|' ~ (c | round(1) if c is number else '')
+                 ~ '|' ~ e] %}
+          {% endfor %}
+          {{ (ns.l | join(';'))[:255] }}
+
+      # Preset voulu par zone, par priorité : départ (hors-gel), absence
+      # (éco), nuit manuelle ou programmée (éco), journée de travail (éco,
+      # selon le type de journée), sinon confort. L'attribut `preset` est la
+      # valeur VTherm, et `pieces` la liste des VTherm de la zone :
+      # l'automatisation « Chauffage : programme » applique l'un aux autres.
+      # Une nouvelle VTherm doit être ajoutée à une zone. L'éco du RDC est à
+      # 16 °C (presets propres).
+      # En journée de travail, chaque zone passe en éco selon le type de
+      # journée : le RDC et les parents en « Travail » seulement (le RDC
+      # remonte pour le déjeuner), les enfants aussi en « Télétravail ».
+      # Indisponibles tant qu'une entrée l'est : au démarrage ou à un
+      # rechargement, la nuit passe un instant à unavailable, et sans cette
+      # garde la zone afficherait « Confort » une fraction de seconde, que
+      # l'automatisation appliquerait (vu le 14/12 à 23:22).
+      - name: "Chauffage programme RDC"
+        unique_id: chauffage_programme_rdc
+        availability: >
+          {{ has_value('input_select.chauffage_absence')
+             and has_value('input_select.chauffage_journee_type')
+             and has_value('binary_sensor.chauffage_nuit_rdc')
+             and has_value('binary_sensor.chauffage_journee_rdc') }}
+        icon: >
+          {{ {'frost': 'mdi:snowflake', 'eco': 'mdi:leaf', 'comfort': 'mdi:sofa'}[this.attributes.preset | default('comfort')] | default('mdi:sofa') }}
+        state: >
+          {% set a = states('input_select.chauffage_absence') %}
+          {% if a == 'Départ (hors-gel)' %}Hors-gel (départ)
+          {% elif a == 'Absent (éco)' %}Éco (absence)
+          {% elif a == 'Nuit (éco)' or is_state('binary_sensor.chauffage_nuit_rdc', 'on') %}Éco (nuit)
+          {% elif is_state('input_select.chauffage_journee_type', ['Travail'])
+                  and is_state('binary_sensor.chauffage_journee_rdc', 'on') %}Éco (journée)
+          {% else %}Confort{% endif %}
+        attributes:
+          preset: >
+            {% set a = states('input_select.chauffage_absence') %}
+            {% if a == 'Départ (hors-gel)' %}frost
+            {% elif a in ['Absent (éco)', 'Nuit (éco)']
+                    or is_state('binary_sensor.chauffage_nuit_rdc', 'on')
+                    or (is_state('input_select.chauffage_journee_type', ['Travail'])
+                        and is_state('binary_sensor.chauffage_journee_rdc', 'on')) %}eco
+            {% else %}comfort{% endif %}
+          pieces: "{{ ['climate.salon_entree_cuisine'] }}"
+
+      - name: "Chauffage programme parents"
+        unique_id: chauffage_programme_parents
+        availability: >
+          {{ has_value('input_select.chauffage_absence')
+             and has_value('input_select.chauffage_journee_type')
+             and has_value('binary_sensor.chauffage_nuit')
+             and has_value('binary_sensor.chauffage_journee_chambres') }}
+        icon: >
+          {{ {'frost': 'mdi:snowflake', 'eco': 'mdi:leaf', 'comfort': 'mdi:sofa'}[this.attributes.preset | default('comfort')] | default('mdi:sofa') }}
+        state: >
+          {% set a = states('input_select.chauffage_absence') %}
+          {% if a == 'Départ (hors-gel)' %}Hors-gel (départ)
+          {% elif a == 'Absent (éco)' %}Éco (absence)
+          {% elif a == 'Nuit (éco)' or is_state('binary_sensor.chauffage_nuit', 'on') %}Éco (nuit)
+          {% elif is_state('input_select.chauffage_journee_type', ['Travail'])
+                  and is_state('binary_sensor.chauffage_journee_chambres', 'on') %}Éco (journée)
+          {% else %}Confort{% endif %}
+        attributes:
+          preset: >
+            {% set a = states('input_select.chauffage_absence') %}
+            {% if a == 'Départ (hors-gel)' %}frost
+            {% elif a in ['Absent (éco)', 'Nuit (éco)']
+                    or is_state('binary_sensor.chauffage_nuit', 'on')
+                    or (is_state('input_select.chauffage_journee_type', ['Travail'])
+                        and is_state('binary_sensor.chauffage_journee_chambres', 'on')) %}eco
+            {% else %}comfort{% endif %}
+          pieces: "{{ ['climate.etage_1', 'climate.parents'] }}"
+
+      - name: "Chauffage programme enfants"
+        unique_id: chauffage_programme_enfants
+        availability: >
+          {{ has_value('input_select.chauffage_absence')
+             and has_value('input_select.chauffage_journee_type')
+             and has_value('binary_sensor.chauffage_nuit')
+             and has_value('binary_sensor.chauffage_journee_chambres') }}
+        icon: >
+          {{ {'frost': 'mdi:snowflake', 'eco': 'mdi:leaf', 'comfort': 'mdi:sofa'}[this.attributes.preset | default('comfort')] | default('mdi:sofa') }}
+        state: >
+          {% set a = states('input_select.chauffage_absence') %}
+          {% if a == 'Départ (hors-gel)' %}Hors-gel (départ)
+          {% elif a == 'Absent (éco)' %}Éco (absence)
+          {% elif a == 'Nuit (éco)' or is_state('binary_sensor.chauffage_nuit', 'on') %}Éco (nuit)
+          {% elif is_state('input_select.chauffage_journee_type', ['Travail', 'Télétravail'])
+                  and is_state('binary_sensor.chauffage_journee_chambres', 'on') %}Éco (journée)
+          {% else %}Confort{% endif %}
+        attributes:
+          preset: >
+            {% set a = states('input_select.chauffage_absence') %}
+            {% if a == 'Départ (hors-gel)' %}frost
+            {% elif a in ['Absent (éco)', 'Nuit (éco)']
+                    or is_state('binary_sensor.chauffage_nuit', 'on')
+                    or (is_state('input_select.chauffage_journee_type', ['Travail', 'Télétravail'])
+                        and is_state('binary_sensor.chauffage_journee_chambres', 'on')) %}eco
+            {% else %}comfort{% endif %}
+          pieces: "{{ ['climate.alienor', 'climate.louison'] }}"
+
+  - binary_sensor:
+      # Nuit du programme : du début de la nuit jusqu'au réveil moins
+      # l'anticipation (le temps de remonter en confort), avec le réveil du
+      # week-end les samedis et dimanches matin, et tous les matins en
+      # « Vacances à la maison ». Le jour est celui du prochain
+      # matin : le lendemain l'après-midi et le soir (now() + 12 h). Éteint si le programme nuit
+      # est désactivé ou si les heures ne passent pas minuit (début ≤ fin).
+      # Celle-ci est la nuit des chambres (anticipation des chambres) ; celle
+      # du RDC suit, identique avec l'anticipation du RDC.
+      - name: "Chauffage nuit"
+        unique_id: chauffage_nuit
+        icon: mdi:weather-night
+        # Au démarrage de HA, les input_datetime valent « unknown » un
+        # instant : today_at() lèverait une erreur. HA évalue quand même les
+        # templates d'état et d'attribut, d'où les gardes has_value() plus bas.
+        availability: >
+          {{ has_value('input_datetime.chauffage_nuit_debut')
+             and has_value('input_datetime.chauffage_reveil_semaine')
+             and has_value('input_datetime.chauffage_reveil_weekend')
+             and has_value('input_select.chauffage_journee_type') }}
+        state: >
+          {% set t = now().strftime('%H:%M:%S') %}
+          {% set debut = states('input_datetime.chauffage_nuit_debut') %}
+          {% set reveil = states('input_datetime.chauffage_reveil_weekend'
+                                 if (now() + timedelta(hours=12)).isoweekday() in [6, 7]
+                                    or is_state('input_select.chauffage_journee_type', 'Vacances à la maison')
+                                 else 'input_datetime.chauffage_reveil_semaine') %}
+          {% set avance = states('input_number.chauffage_anticipation_reveil') | int(0) %}
+          {% set fin = (today_at(reveil) - timedelta(minutes=avance)).strftime('%H:%M:%S')
+                       if has_value('input_datetime.chauffage_reveil_semaine')
+                          and has_value('input_datetime.chauffage_reveil_weekend')
+                       else '00:00:00' %}
+          {{ is_state('input_boolean.chauffage_programme_nuit', 'on')
+             and debut > fin and (t >= debut or t < fin) }}
+        attributes:
+          # Heure de fin de la prochaine nuit (réveil − anticipation)
+          fin: >
+            {% set reveil = states('input_datetime.chauffage_reveil_weekend'
+                                   if (now() + timedelta(hours=12)).isoweekday() in [6, 7]
+                                      or is_state('input_select.chauffage_journee_type', 'Vacances à la maison')
+                                   else 'input_datetime.chauffage_reveil_semaine') %}
+            {% set avance = states('input_number.chauffage_anticipation_reveil') | int(0) %}
+            {{ (today_at(reveil) - timedelta(minutes=avance)).strftime('%H:%M')
+               if has_value('input_datetime.chauffage_reveil_semaine')
+                  and has_value('input_datetime.chauffage_reveil_weekend')
+               else none }}
+
+      - name: "Chauffage nuit RDC"
+        unique_id: chauffage_nuit_rdc
+        icon: mdi:weather-night
+        availability: >
+          {{ has_value('input_datetime.chauffage_nuit_debut')
+             and has_value('input_datetime.chauffage_reveil_semaine')
+             and has_value('input_datetime.chauffage_reveil_weekend')
+             and has_value('input_select.chauffage_journee_type') }}
+        state: >
+          {% set t = now().strftime('%H:%M:%S') %}
+          {% set debut = states('input_datetime.chauffage_nuit_debut') %}
+          {% set reveil = states('input_datetime.chauffage_reveil_weekend'
+                                 if (now() + timedelta(hours=12)).isoweekday() in [6, 7]
+                                    or is_state('input_select.chauffage_journee_type', 'Vacances à la maison')
+                                 else 'input_datetime.chauffage_reveil_semaine') %}
+          {% set avance = states('input_number.chauffage_anticipation_rdc') | int(0) %}
+          {% set fin = (today_at(reveil) - timedelta(minutes=avance)).strftime('%H:%M:%S')
+                       if has_value('input_datetime.chauffage_reveil_semaine')
+                          and has_value('input_datetime.chauffage_reveil_weekend')
+                       else '00:00:00' %}
+          {{ is_state('input_boolean.chauffage_programme_nuit', 'on')
+             and debut > fin and (t >= debut or t < fin) }}
+        attributes:
+          # Heure de fin de la prochaine nuit (réveil − anticipation)
+          fin: >
+            {% set reveil = states('input_datetime.chauffage_reveil_weekend'
+                                   if (now() + timedelta(hours=12)).isoweekday() in [6, 7]
+                                      or is_state('input_select.chauffage_journee_type', 'Vacances à la maison')
+                                   else 'input_datetime.chauffage_reveil_semaine') %}
+            {% set avance = states('input_number.chauffage_anticipation_rdc') | int(0) %}
+            {{ (today_at(reveil) - timedelta(minutes=avance)).strftime('%H:%M')
+               if has_value('input_datetime.chauffage_reveil_semaine')
+                  and has_value('input_datetime.chauffage_reveil_weekend')
+               else none }}
+
+      # Journée de travail, vue des chambres : du départ jusqu'au retour moins
+      # l'anticipation des chambres, les jours cochés. Le jour est celui
+      # d'aujourd'hui. Ne dit pas qui est là : les capteurs de zone le
+      # croisent avec le type de journée.
+      - name: "Chauffage journée chambres"
+        unique_id: chauffage_journee_chambres
+        icon: mdi:briefcase-outline
+        availability: >
+          {{ has_value('input_datetime.chauffage_journee_debut')
+             and has_value('input_datetime.chauffage_journee_fin') }}
+        state: >
+          {% set t = now().strftime('%H:%M:%S') %}
+          {% set jour = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'][now().weekday()] %}
+          {% set debut = states('input_datetime.chauffage_journee_debut') %}
+          {% set avance = states('input_number.chauffage_anticipation_reveil') | int(0) %}
+          {% set fin = (today_at(states('input_datetime.chauffage_journee_fin')) - timedelta(minutes=avance)).strftime('%H:%M:%S')
+                       if has_value('input_datetime.chauffage_journee_fin') else '00:00:00' %}
+          {{ is_state('input_boolean.chauffage_journee_' ~ jour, 'on')
+             and debut <= t < fin }}
+        attributes:
+          # Heure de retour au confort (retour − anticipation)
+          fin: >
+            {% set avance = states('input_number.chauffage_anticipation_reveil') | int(0) %}
+            {{ (today_at(states('input_datetime.chauffage_journee_fin')) - timedelta(minutes=avance)).strftime('%H:%M')
+               if has_value('input_datetime.chauffage_journee_fin') else none }}
+
+      # Journée de travail, vue du RDC : la même avec l'anticipation du RDC,
+      # moins le déjeuner (de son début moins l'anticipation du RDC jusqu'à
+      # sa fin).
+      - name: "Chauffage journée RDC"
+        unique_id: chauffage_journee_rdc
+        icon: mdi:briefcase-outline
+        availability: >
+          {{ has_value('input_datetime.chauffage_journee_debut')
+             and has_value('input_datetime.chauffage_journee_fin')
+             and has_value('input_datetime.chauffage_midi_debut')
+             and has_value('input_datetime.chauffage_midi_fin') }}
+        state: >
+          {% set t = now().strftime('%H:%M:%S') %}
+          {% set jour = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'][now().weekday()] %}
+          {% set debut = states('input_datetime.chauffage_journee_debut') %}
+          {% set avance = states('input_number.chauffage_anticipation_rdc') | int(0) %}
+          {% set ok = has_value('input_datetime.chauffage_journee_fin')
+                      and has_value('input_datetime.chauffage_midi_debut') %}
+          {% set fin = (today_at(states('input_datetime.chauffage_journee_fin')) - timedelta(minutes=avance)).strftime('%H:%M:%S')
+                       if ok else '00:00:00' %}
+          {% set midi = (today_at(states('input_datetime.chauffage_midi_debut')) - timedelta(minutes=avance)).strftime('%H:%M:%S')
+                        if ok else '00:00:00' %}
+          {% set midi_fin = states('input_datetime.chauffage_midi_fin') %}
+          {{ is_state('input_boolean.chauffage_journee_' ~ jour, 'on')
+             and debut <= t < fin
+             and not (midi <= t < midi_fin) }}
+        attributes:
+          # Heures de remontée au confort : déjeuner et retour (− anticipation)
+          midi: >
+            {% set avance = states('input_number.chauffage_anticipation_rdc') | int(0) %}
+            {{ (today_at(states('input_datetime.chauffage_midi_debut')) - timedelta(minutes=avance)).strftime('%H:%M')
+               if has_value('input_datetime.chauffage_midi_debut') else none }}
+          fin: >
+            {% set avance = states('input_number.chauffage_anticipation_rdc') | int(0) %}
+            {{ (today_at(states('input_datetime.chauffage_journee_fin')) - timedelta(minutes=avance)).strftime('%H:%M')
+               if has_value('input_datetime.chauffage_journee_fin') else none }}
+
+      # Filet de sécurité : une pièce est à `ecart_forcage` sous sa consigne
+      # depuis `delai_forcage` minutes. Une fois actif, il le reste jusqu'à ce
+      # que toutes les pièces soient à `ecart_liberation` ou moins de leur
+      # consigne (hystérésis) ; VTherm finit seul la remontée.
+      - name: "Chauffage forçage pièce froide"
+        unique_id: chauffage_forcage_piece_froide
+        icon: mdi:snowflake-thermometer
+        state: >
+          {% set d = states('sensor.chauffage_deficit_max') | float(0) %}
+          {% set forcage = states('input_number.chauffage_ecart_forcage') | float(1) %}
+          {% set liberation = [states('input_number.chauffage_ecart_liberation') | float(0.3), forcage] | min %}
+          {{ d >= forcage or (this.state == 'on' and d > liberation) }}
+        delay_on: "{{ timedelta(minutes=states('input_number.chauffage_delai_forcage') | int(45)) }}"
+
+      # Une pièce est sous sa consigne alors que la chaudière est éteinte.
+      - name: "Chauffage alerte pièce froide"
+        unique_id: chauffage_alerte_piece_froide
+        icon: mdi:alert
+        state: >
+          {{ states('sensor.chauffage_deficit_max') | float(0)
+               >= states('input_number.chauffage_ecart_alerte') | float(0.5)
+             and is_state('switch.chaudiere_demande_de_chauffe', 'off') }}
+        delay_on: "{{ timedelta(minutes=states('input_number.chauffage_delai_alerte') | int(30)) }}"
+
+      # Demande VTherm avec hystérésis. VTherm allume et éteint au même seuil
+      # (entier, sans hystérésis : feature_central_boiler_manager.py, 12.0.0),
+      # si bien que des pièces quelques dixièmes sous leur consigne restaient
+      # sans chaudière avec une puissance juste sous le seuil. Une fois la
+      # demande VTherm apparue, on la tient tant que la puissance demandée
+      # reste au-dessus de `seuil_arret`.
+      - name: "Chauffage demande VTherm"
+        unique_id: chauffage_demande_vtherm
+        icon: mdi:radiator
+        state: >
+          {% set puissance = states('sensor.central_configuration_total_active_power_for_boiler') | float(0) %}
+          {% set arret = [states('input_number.chauffage_seuil_arret') | float(1.5),
+                          states('number.central_configuration_power_activation_threshold') | float(3)] | min %}
+          {{ is_state('input_boolean.vtherm_demande_chaudiere', 'on')
+             or (this.state == 'on' and puissance >= arret) }}
+
+      # Décision finale : la chaudière doit-elle chauffer ?
+      - name: "Chauffage besoin chaudière"
+        unique_id: chauffage_besoin_chaudiere
+        icon: mdi:fire
+        state: >
+          {{ is_state('binary_sensor.chauffage_demande_vtherm', 'on')
+             or is_state('binary_sensor.chauffage_forcage_piece_froide', 'on')
+             or is_state('input_boolean.chauffage_forcage_manuel', 'on') }}
+        attributes:
+          raison: >
+            {% set r = [] %}
+            {% if is_state('binary_sensor.chauffage_demande_vtherm', 'on') %}{% set r = r + ['vtherm'] %}{% endif %}
+            {% if is_state('binary_sensor.chauffage_forcage_piece_froide', 'on') %}{% set r = r + ['piece_froide'] %}{% endif %}
+            {% if is_state('input_boolean.chauffage_forcage_manuel', 'on') %}{% set r = r + ['manuel'] %}{% endif %}
+            {{ r | join(', ') if r else 'aucune' }}
+
+sensor:
+  # Indicateur d'économie : temps de chauffe de la chaudière par jour.
+  - platform: history_stats
+    name: "Chaudière temps de chauffe aujourd'hui"
+    unique_id: chaudiere_temps_chauffe_jour
+    entity_id: switch.chaudiere_demande_de_chauffe
+    state: "on"
+    type: time
+    start: "{{ today_at() }}"
+    end: "{{ now() }}"
+
+automation:
+  - id: chauffage_pilotage_chaudiere
+    alias: "Chauffage : pilotage chaudière"
+    description: >-
+      Applique binary_sensor.chauffage_besoin_chaudiere au relais de l'ESP,
+      avec durées minimales d'arrêt et de marche, et keep-alive toutes les
+      5 min (watchdog ESP).
+    mode: queued
+    max: 3
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.chauffage_besoin_chaudiere
+        id: besoin
+      - trigger: time_pattern
+        minutes: "/1"
+        id: tick
+      - trigger: homeassistant
+        event: start
+        id: demarrage
+    variables:
+      besoin: "{{ is_state('binary_sensor.chauffage_besoin_chaudiere', 'on') }}"
+      chaudiere: "{{ states('switch.chaudiere_demande_de_chauffe') }}"
+      arret_depuis_min: >
+        {% if chaudiere == 'off' %}
+          {{ ((now() - states.switch.chaudiere_demande_de_chauffe.last_changed).total_seconds() / 60) | round(1) }}
+        {% else %}0{% endif %}
+      # Marche minimale : la chaudière reste allumée au moins `marche_minimum`
+      # minutes après son dernier allumage, même si le besoin disparaît avant.
+      maintien: >
+        {{ chaudiere == 'on'
+           and (now().timestamp() - state_attr('input_datetime.chauffage_dernier_allumage', 'timestamp') | float(0)) / 60
+               < states('input_number.chauffage_marche_minimum') | float(0) }}
+      keepalive: "{{ trigger.id != 'tick' or now().minute % 5 == 0 }}"
+    actions:
+      - choose:
+          # Allumage, si la chaudière est arrêtée depuis assez longtemps
+          - conditions: >
+              {{ besoin and chaudiere == 'off'
+                 and arret_depuis_min | float(0) >= states('input_number.chauffage_arret_minimum') | float(0) }}
+            sequence:
+              - action: switch.turn_on
+                target:
+                  entity_id: switch.chaudiere_demande_de_chauffe
+                continue_on_error: true
+              - action: input_datetime.set_datetime
+                target:
+                  entity_id: input_datetime.chauffage_dernier_allumage
+                data:
+                  timestamp: "{{ now().timestamp() }}"
+          # Keep-alive : chaque turn_on repousse le watchdog de l'ESP
+          - conditions: "{{ (besoin or maintien) and chaudiere == 'on' and keepalive }}"
+            sequence:
+              - action: switch.turn_on
+                target:
+                  entity_id: switch.chaudiere_demande_de_chauffe
+                continue_on_error: true
+          # Extinction
+          - conditions: "{{ not besoin and not maintien and chaudiere == 'on' }}"
+            sequence:
+              - action: switch.turn_off
+                target:
+                  entity_id: switch.chaudiere_demande_de_chauffe
+                continue_on_error: true
+
+  - id: chauffage_alerte_piece_froide
+    alias: "Chauffage : alerte pièce froide"
+    description: Notifie quand une pièce reste sous sa consigne chaudière éteinte.
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.chauffage_alerte_piece_froide
+        to: "on"
+        id: debut
+      - trigger: state
+        entity_id: binary_sensor.chauffage_alerte_piece_froide
+        to: "off"
+        id: fin
+    actions:
+      - choose:
+          - conditions:
+              - condition: trigger
+                id: debut
+            sequence:
+              - action: persistent_notification.create
+                data:
+                  notification_id: chauffage_piece_froide
+                  title: "Chauffage : pièce froide"
+                  message: >
+                    Chaudière éteinte depuis plus de
+                    {{ states('input_number.chauffage_delai_alerte') | int }} min alors que :
+                    {% for p in state_attr('sensor.chauffage_deficit_max', 'pieces') or [] %}
+                    - {{ p.nom }} : {{ p.temperature }} °C pour {{ p.consigne }} °C
+                    {% endfor %}
+                    La chaudière sera forcée si une pièce atteint
+                    {{ states('input_number.chauffage_ecart_forcage') }} °C d'écart pendant
+                    {{ states('input_number.chauffage_delai_forcage') | int }} min.
+                    Pour chauffer tout de suite : activer « Chauffage : forçage manuel ».
+          - conditions:
+              - condition: trigger
+                id: fin
+            sequence:
+              - action: persistent_notification.dismiss
+                data:
+                  notification_id: chauffage_piece_froide
+
+  - id: chauffage_forcage_manuel_auto_off
+    alias: "Chauffage : fin du forçage manuel"
+    description: Le forçage manuel s'arrête seul au bout d'une heure.
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.chauffage_forcage_manuel
+        to: "on"
+        for:
+          hours: 1
+    actions:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.chauffage_forcage_manuel
+
+  - id: chauffage_programme
+    alias: "Chauffage : programme"
+    description: >-
+      Applique à chaque zone le preset de son capteur de programme (attribut
+      preset) sur ses VTherm (attribut pieces) en mode heat. Ne réagit qu'aux
+      changements : un preset choisi à la main dans une pièce tient jusqu'au
+      changement suivant de sa zone. Au démarrage de HA, applique toutes les
+      zones.
+    mode: queued
+    max: 4
+    triggers:
+      - trigger: state
+        entity_id:
+          - sensor.chauffage_programme_rdc
+          - sensor.chauffage_programme_parents
+          - sensor.chauffage_programme_enfants
+        not_to: [unavailable, unknown]
+      - trigger: homeassistant
+        event: start
+    actions:
+      - repeat:
+          for_each: >
+            {{ [trigger.entity_id] if trigger.platform == 'state'
+               else ['sensor.chauffage_programme_rdc', 'sensor.chauffage_programme_parents',
+                     'sensor.chauffage_programme_enfants'] }}
+          sequence:
+            - variables:
+                preset: "{{ state_attr(repeat.item, 'preset') }}"
+                cibles: >
+                  {{ state_attr(repeat.item, 'pieces') | default([], true)
+                     | select('is_state', 'heat')
+                     | reject('is_state_attr', 'preset_mode', preset)
+                     | list }}
+            - if: "{{ preset in ['comfort', 'eco', 'frost'] and cibles | count > 0 }}"
+              then:
+                - action: climate.set_preset_mode
+                  target:
+                    entity_id: "{{ cibles }}"
+                  data:
+                    preset_mode: "{{ preset }}"
+
+  - id: chauffage_retour_absence
+    alias: "Chauffage : retour d'absence"
+    description: >-
+      Repasse d'Absent ou Départ en « Présent » 2 h avant le retour, pour que la maison soit
+      chaude à l'arrivée. Une date de retour antérieure au début de
+      l'absence est ignorée (date restée d'une absence précédente).
+    mode: single
+    triggers:
+      - trigger: template
+        value_template: >
+          {% set r = states('input_datetime.chauffage_retour') %}
+          {% set debut = states.input_select.chauffage_absence.last_changed %}
+          {% if is_state('input_select.chauffage_absence', ['Absent (éco)', 'Départ (hors-gel)'])
+                and as_datetime(r) is not none %}
+            {% set retour = as_local(as_datetime(r)) %}
+            {{ retour > debut and now() >= retour - timedelta(hours=2) }}
+          {% else %}false{% endif %}
+    actions:
+      - action: input_select.select_option
+        target:
+          entity_id: input_select.chauffage_absence
+        data:
+          option: "Présent"
+
+  - id: chauffage_fin_teletravail
+    alias: "Chauffage : fin du télétravail"
+    description: >-
+      Le télétravail se choisit pour un jour : il repasse en « Travail » à
+      l'heure de retour à la maison, quand la journée de travail est finie
+      pour tout le monde. Choisi le soir, il vaut donc pour le lendemain.
+    mode: single
+    triggers:
+      - trigger: time
+        at: input_datetime.chauffage_journee_fin
+    conditions:
+      - condition: state
+        entity_id: input_select.chauffage_journee_type
+        state: "Télétravail"
+    actions:
+      - action: input_select.select_option
+        target:
+          entity_id: input_select.chauffage_journee_type
+        data:
+          option: "Travail"
+
+  - id: chauffage_fin_nuit_manuelle
+    alias: "Chauffage : fin de la nuit manuelle"
+    description: >-
+      Le mode « Nuit (éco) » repasse en « Présent » à la première fin de nuit
+      programmée, celle de la zone qui se réveille le plus tôt (attribut fin
+      des deux capteurs de nuit) : l'autre zone reste en éco par sa propre
+      nuit jusqu'à sa fin. Choisi en journée, il dure donc jusqu'au matin
+      suivant. Marche aussi programme nuit coupé : les heures de fin restent
+      calculées.
+    mode: single
+    triggers:
+      - trigger: template
+        value_template: >
+          {{ is_state('input_select.chauffage_absence', 'Nuit (éco)')
+             and now().strftime('%H:%M') in [state_attr('binary_sensor.chauffage_nuit', 'fin'),
+                                             state_attr('binary_sensor.chauffage_nuit_rdc', 'fin')] }}
+    actions:
+      - action: input_select.select_option
+        target:
+          entity_id: input_select.chauffage_absence
+        data:
+          option: "Présent"
+
+  - id: chauffage_amorcage_vannes
+    alias: "Chauffage : amorçage des vannes pilotées"
+    description: >-
+      Les têtes Spirit ne rapportent jamais d'elles-mêmes leur valve_position :
+      après un redémarrage de HA elle reste « unknown », et une VTherm en
+      régulation par vanne ne démarre pas tant qu'elle n'a pas une position
+      numérique pour chacune de ses vannes. On envoie donc 0 aux vannes
+      inconnues ; VTherm envoie ensuite sa propre ouverture.
+      Au démarrage, on recharge aussi les VTherm une fois les vannes
+      disponibles : VTherm ne lit l'échelle des vannes (min/max, 0–255 pour
+      les Spirit) qu'à son initialisation et prend 0–100 si l'entité n'est
+      pas encore prête — il envoie alors 77 (30 %) pour une ouverture de 79 %.
+    mode: single
+    triggers:
+      - trigger: homeassistant
+        event: start
+      - trigger: time_pattern
+        minutes: "/15"
+    variables:
+      # Vannes des VTherm en régulation par vanne (têtes en trv_mode 1).
+      vannes:
+        - number.radiateur_salon_valve_position
+        - number.radiateur_entree_valve_position
+        - number.radiateur_cuisine_valve_position
+        - number.radiateur_etage1_escalier_valve_position
+        - number.radiateur_etage1_fenetre_valve_position
+        - number.radiateur_alienor_valve_position
+        - number.radiateur_louison_valve_position
+        - number.radiateur_parents_nico_valve_position
+        - number.radiateur_parents_caro_valve_position
+    actions:
+      # Au démarrage, les entités MQTT n'existent pas encore : attendre
+      # avant de regarder lesquelles sont inconnues.
+      - delay: "{{ '00:01:00' if trigger.platform == 'homeassistant' else '00:00:00' }}"
+      - if:
+          - condition: template
+            value_template: "{{ vannes | select('is_state', 'unknown') | list | count > 0 }}"
+        then:
+          - action: number.set_value
+            target:
+              entity_id: "{{ vannes | select('is_state', 'unknown') | list }}"
+            data:
+              value: 0
+            continue_on_error: true
+      - if:
+          - condition: template
+            value_template: "{{ trigger.platform == 'homeassistant' }}"
+        then:
+          # Attendre que chaque vanne expose son échelle (attribut max), puis
+          # recharger les VTherm pour qu'elles la relisent. Après 5 min on
+          # recharge quand même : les vannes prêtes seront bien mises à
+          # l'échelle.
+          - wait_template: >-
+              {{ vannes | map('state_attr', 'max') | select('number')
+                 | list | count == vannes | count }}
+            timeout: "00:05:00"
+          # Recharger par cible (entity_id) est déprécié (fin en 2027.4) :
+          # une entrée de configuration par appel.
+          - repeat:
+              for_each:
+                - climate.salon_entree_cuisine
+                - climate.etage_1
+                - climate.alienor
+                - climate.louison
+                - climate.parents
+              sequence:
+                - action: homeassistant.reload_config_entry
+                  data:
+                    entry_id: "{{ config_entry_id(repeat.item) }}"
+                  continue_on_error: true
+
+  - id: chauffage_trv_mode_vanne
+    alias: "Chauffage : têtes maintenues en mode vanne"
+    description: >-
+      Une tête Spirit qui redémarre (piles, coupure, retour sur le réseau
+      Zigbee) revient en trv_mode 2 : elle ignore alors valve_position et
+      régule seule sur sa consigne. Elle ne le signale pas : Zigbee2MQTT et
+      le select HA restent à 1 tant qu'on ne relit pas l'attribut. Le
+      14/12/2026, 5 têtes sur 9 étaient ainsi repassées en mode 2, toutes
+      après un device_announce.
+      On remet donc la tête en mode 1 quand elle s'annonce, et chaque heure
+      on relit le mode de toutes les têtes : un 2 lu fait passer le select à
+      « 2 », ce qui déclenche la même remise en mode 1. On renvoie ensuite à
+      la tête la dernière position écrite par VTherm.
+    mode: queued
+    max: 20
+    variables:
+      # Têtes pilotées par VTherm en régulation par vanne (noms Zigbee2MQTT).
+      tetes:
+        - radiateur_salon
+        - radiateur_entree
+        - radiateur_cuisine
+        - radiateur_etage1_escalier
+        - radiateur_etage1_fenetre
+        - radiateur_alienor
+        - radiateur_louison
+        - radiateur_parents_nico
+        - radiateur_parents_caro
+    triggers:
+      - trigger: mqtt
+        topic: zigbee2mqtt/bridge/event
+        id: annonce
+      - trigger: state
+        entity_id:
+          - select.radiateur_salon_trv_mode
+          - select.radiateur_entree_trv_mode
+          - select.radiateur_cuisine_trv_mode
+          - select.radiateur_etage1_escalier_trv_mode
+          - select.radiateur_etage1_fenetre_trv_mode
+          - select.radiateur_alienor_trv_mode
+          - select.radiateur_louison_trv_mode
+          - select.radiateur_parents_nico_trv_mode
+          - select.radiateur_parents_caro_trv_mode
+        to: "2"
+        id: mode_2
+      - trigger: time_pattern
+        minutes: 17
+        id: controle
+    actions:
+      - choose:
+          - conditions:
+              - condition: trigger
+                id: controle
+            sequence:
+              # Lecture sur la tête : Zigbee2MQTT publie le mode lu, et le
+              # select passe à « 2 » si la tête a décroché du mode vanne.
+              - repeat:
+                  for_each: "{{ tetes }}"
+                  sequence:
+                    - action: mqtt.publish
+                      data:
+                        topic: "zigbee2mqtt/{{ repeat.item }}/get"
+                        payload: '{"trv_mode": ""}'
+                    - delay: 2
+        default:
+          - variables:
+              tete: >-
+                {%- if trigger.id == 'annonce' -%}
+                  {{ (trigger.payload_json | default({})).get('data', {}).get('friendly_name', '') }}
+                {%- else -%}
+                  {{ trigger.entity_id | replace('select.', '') | replace('_trv_mode', '') }}
+                {%- endif -%}
+          - condition: template
+            value_template: >-
+              {{ trigger.id != 'annonce'
+                 or ((trigger.payload_json | default({})).get('type') == 'device_announce'
+                     and tete in tetes) }}
+          # Laisser la tête finir son démarrage avant de lui écrire.
+          - delay: "{{ 10 if trigger.id == 'annonce' else 0 }}"
+          - action: mqtt.publish
+            data:
+              topic: "zigbee2mqtt/{{ tete }}/set"
+              payload: '{"trv_mode": 1}'
+          - delay: 5
+          - variables:
+              position: "{{ states('number.' ~ tete ~ '_valve_position') }}"
+          - if:
+              - condition: template
+                value_template: "{{ position | is_number }}"
+            then:
+              - action: mqtt.publish
+                data:
+                  topic: "zigbee2mqtt/{{ tete }}/set"
+                  payload: '{"valve_position": {{ position | int }}}'
+          - action: logbook.log
+            data:
+              name: "Chauffage"
+              message: >-
+                {{ tete }} remise en mode vanne ({{ 'annonce' if trigger.id == 'annonce'
+                else 'mode 2 relu' }}), position {{ position }}
